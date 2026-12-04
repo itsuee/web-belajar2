@@ -37,6 +37,61 @@ const LESSON_AND_FLASHCARDS_SCHEMA = {
     title: { type: 'STRING' },
     subjectContext: { type: 'STRING' },
     introWarm: { type: 'STRING' },
+    overview: {
+      type: 'OBJECT',
+      properties: {
+        bigPicture: { type: 'STRING' },
+        learningGoals: { type: 'ARRAY', items: { type: 'STRING' } },
+        prerequisiteHint: { type: 'STRING' },
+      },
+      required: ['bigPicture', 'learningGoals'],
+    },
+    studyNotes: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          id: { type: 'STRING' },
+          label: { type: 'STRING' },
+          content: { type: 'STRING' },
+          highlight: { type: 'STRING' },
+        },
+        required: ['id', 'label', 'content'],
+      },
+    },
+    mindmap: {
+      type: 'OBJECT',
+      properties: {
+        centerLabel: { type: 'STRING' },
+        centerSummary: { type: 'STRING' },
+        branches: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              id: { type: 'STRING' },
+              title: { type: 'STRING' },
+              relationLabel: { type: 'STRING' },
+              summary: { type: 'STRING' },
+              subNodes: {
+                type: 'ARRAY',
+                items: {
+                  type: 'OBJECT',
+                  properties: {
+                    id: { type: 'STRING' },
+                    label: { type: 'STRING' },
+                    detail: { type: 'STRING' },
+                  },
+                  required: ['id', 'label', 'detail'],
+                },
+              },
+            },
+            required: ['id', 'title', 'relationLabel', 'summary', 'subNodes'],
+          },
+        },
+      },
+      required: ['centerLabel', 'centerSummary', 'branches'],
+    },
     references: {
       type: 'ARRAY',
       items: {
@@ -84,6 +139,9 @@ const LESSON_AND_FLASHCARDS_SCHEMA = {
     'title',
     'subjectContext',
     'introWarm',
+    'overview',
+    'studyNotes',
+    'mindmap',
     'references',
     'sections',
     'examKeyPoints',
@@ -386,6 +444,65 @@ function normalizeStudyPackage(
   const topic =
     asTrimmedString(obj.topic) || asTrimmedString(defaults.topic) || title;
   const focus = asTrimmedString(obj.focus) || asTrimmedString(defaults.focus);
+  const introWarm =
+    asTrimmedString(obj.introWarm) ||
+    `Yuk kita pelajari ${title} pelan-pelan dengan bahasa yang santai dan gampang dicerna.`;
+  const examKeyPoints = normalizeExamKeyPoints(obj.examKeyPoints);
+
+  const rawOverview =
+    obj.overview && typeof obj.overview === 'object'
+      ? (obj.overview as Record<string, unknown>)
+      : {};
+  const goals = Array.isArray(rawOverview.learningGoals)
+    ? rawOverview.learningGoals.map((g) => asTrimmedString(g)).filter(Boolean)
+    : [];
+  const overview = {
+    bigPicture:
+      asTrimmedString(rawOverview.bigPicture) ||
+      `${introWarm} Secara menyeluruh, materi "${title}" menghubungkan konsep inti menjadi alur yang runtut.`,
+    learningGoals:
+      goals.length > 0
+        ? goals
+        : sections.slice(0, 4).map((s) => s.keyTakeaway || s.heading),
+    ...(asTrimmedString(rawOverview.prerequisiteHint)
+      ? { prerequisiteHint: asTrimmedString(rawOverview.prerequisiteHint) }
+      : {}),
+  };
+
+  const rawNotes = Array.isArray(obj.studyNotes) ? obj.studyNotes : [];
+  const studyNotes = rawNotes
+    .filter((n): n is Record<string, unknown> => Boolean(n && typeof n === 'object'))
+    .map((n, idx) => ({
+      id: asTrimmedString(n.id) || `note-${idx + 1}`,
+      label: asTrimmedString(n.label) || `Catatan Inti #${idx + 1}`,
+      content: asTrimmedString(n.content),
+      ...(asTrimmedString(n.highlight) ? { highlight: asTrimmedString(n.highlight) } : {}),
+    }))
+    .filter((n) => n.content.length > 0);
+
+  const rawMindmap =
+    obj.mindmap && typeof obj.mindmap === 'object'
+      ? (obj.mindmap as Record<string, unknown>)
+      : {};
+  const rawBranches = Array.isArray(rawMindmap.branches) ? rawMindmap.branches : [];
+  const branches = rawBranches
+    .filter((b): b is Record<string, unknown> => Boolean(b && typeof b === 'object'))
+    .map((b, idx) => ({
+      id: asTrimmedString(b.id) || `branch-${idx + 1}`,
+      title: asTrimmedString(b.title),
+      relationLabel: asTrimmedString(b.relationLabel) || 'cabang konsep',
+      summary: asTrimmedString(b.summary),
+      subNodes: (Array.isArray(b.subNodes) ? b.subNodes : [])
+        .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object'))
+        .map((s, sIdx) => ({
+          id: asTrimmedString(s.id) || `sub-${idx + 1}-${sIdx + 1}`,
+          label: asTrimmedString(s.label),
+          detail: asTrimmedString(s.detail),
+        }))
+        .filter((s) => s.label.length > 0),
+    }))
+    .filter((b) => b.title.length > 0);
+
   return {
     topic,
     ...(focus ? { focus } : {}),
@@ -393,12 +510,39 @@ function normalizeStudyPackage(
     subjectContext:
       asTrimmedString(obj.subjectContext) ||
       'Rangkuman Materi · Buku Teks, Jurnal, & Majalah',
-    introWarm:
-      asTrimmedString(obj.introWarm) ||
-      `Yuk kita pelajari ${title} pelan-pelan dengan bahasa yang santai dan gampang dicerna.`,
+    introWarm,
+    overview,
+    studyNotes:
+      studyNotes.length > 0
+        ? studyNotes
+        : sections.slice(0, 4).map((s, idx) => ({
+            id: `note-${idx + 1}`,
+            label: s.heading.replace(/^\d+\.\s*/, ''),
+            content: s.keyTakeaway || s.paragraphs[0] || '',
+          })),
+    mindmap: {
+      centerLabel: asTrimmedString(rawMindmap.centerLabel) || title,
+      centerSummary: asTrimmedString(rawMindmap.centerSummary) || introWarm,
+      branches:
+        branches.length > 0
+          ? branches
+          : sections.slice(0, 6).map((s, idx) => ({
+              id: `branch-${idx + 1}`,
+              title: s.heading.replace(/^\d+\.\s*/, ''),
+              relationLabel: `bagian ${idx + 1}`,
+              summary: s.keyTakeaway || s.paragraphs[0] || '',
+              subNodes: [
+                {
+                  id: `sub-${idx + 1}-1`,
+                  label: 'Inti Konsep',
+                  detail: s.keyTakeaway || s.paragraphs[0] || '',
+                },
+              ],
+            })),
+    },
     references: normalizeReferenceSources(obj.references),
     sections,
-    examKeyPoints: normalizeExamKeyPoints(obj.examKeyPoints),
+    examKeyPoints,
     flashcards: normalizeFlashcards(obj.flashcards),
     quiz: normalizeQuizQuestions(obj.quiz, 25),
   };
@@ -617,24 +761,97 @@ Deno.serve(async (req: Request) => {
   try {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
 
+    if (route === 'youtube') {
+      const rawUrl = String(body.url ?? '').trim();
+      let candidate = rawUrl;
+      if (candidate && !/^https?:\/\//i.test(candidate)) {
+        candidate = `https://${candidate}`;
+      }
+      let parsedYtUrl: URL;
+      try {
+        parsedYtUrl = new URL(candidate);
+      } catch {
+        return jsonResponse({ error: 'Format link YouTube belum valid.' }, 400);
+      }
+      const allowedHosts = new Set([
+        'youtube.com',
+        'www.youtube.com',
+        'm.youtube.com',
+        'music.youtube.com',
+        'youtu.be',
+      ]);
+      if (
+        (parsedYtUrl.protocol !== 'https:' && parsedYtUrl.protocol !== 'http:') ||
+        !allowedHosts.has(parsedYtUrl.hostname.toLowerCase())
+      ) {
+        return jsonResponse(
+          { error: 'Saat ini hanya mendukung link dari youtube.com atau youtu.be ya.' },
+          400
+        );
+      }
+      const host = parsedYtUrl.hostname.toLowerCase();
+      const parts = parsedYtUrl.pathname.split('/').filter(Boolean);
+      const videoId =
+        host === 'youtu.be'
+          ? parts[0] ?? ''
+          : parsedYtUrl.pathname.startsWith('/watch')
+          ? parsedYtUrl.searchParams.get('v') ?? ''
+          : ['shorts', 'embed', 'live', 'v'].includes(parts[0] ?? '')
+          ? parts[1] ?? ''
+          : '';
+      if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+        return jsonResponse({ error: 'ID video YouTube tidak valid.' }, 400);
+      }
+      const canonicalUrl = `https://www.youtube.com/watch?v=${videoId}`;
+      let title = '';
+      let authorName = '';
+      try {
+        const oRes = await fetch(
+          `https://www.youtube.com/oembed?url=${encodeURIComponent(canonicalUrl)}&format=json`
+        );
+        if (oRes.ok) {
+          const oJson = (await oRes.json()) as { title?: string; author_name?: string };
+          title = (oJson.title ?? '').trim();
+          authorName = (oJson.author_name ?? '').trim();
+        }
+      } catch {
+        // Ignore oEmbed failure
+      }
+      return jsonResponse({
+        url: canonicalUrl,
+        videoId,
+        title: title || `Video YouTube (${videoId})`,
+        ...(authorName ? { authorName } : {}),
+        transcriptExcerpt: '',
+        hasTranscript: false,
+      });
+    }
+
     if (route === 'generate') {
       const cleanTopic = String(body.topic ?? '').trim();
       const cleanFocus = String(body.focus ?? '').trim();
       const cleanNotes = String(body.notesText ?? '').trim();
+      const ytTitle = String(body.youtubeTitle ?? '').trim();
+      const ytTranscript = String(body.youtubeTranscript ?? '').trim();
       const fileBase64 = typeof body.fileBase64 === 'string' ? body.fileBase64 : '';
       const fileMimeType = typeof body.fileMimeType === 'string' ? body.fileMimeType : '';
       const fileName = typeof body.fileName === 'string' ? body.fileName : '';
 
-      if (!cleanTopic && !cleanNotes && !fileBase64) {
+      const effectiveTopic = cleanTopic || ytTitle;
+
+      if (!effectiveTopic && !cleanNotes && !fileBase64 && !ytTranscript) {
         return jsonResponse(
-          { error: 'Tuliskan judul buku, bab materi, atau topik yang ingin dipelajari dulu ya.' },
+          { error: 'Tuliskan judul buku, bab materi, link YouTube, atau topik yang ingin dipelajari dulu ya.' },
           400
         );
       }
 
       const baseContextLines = [
-        cleanTopic ? `Topik / Judul Buku / Bab: "${cleanTopic}"` : 'Topik: Berdasarkan catatan terlampir',
+        effectiveTopic ? `Topik / Judul Buku / Bab: "${effectiveTopic}"` : 'Topik: Berdasarkan catatan terlampir',
         cleanFocus ? `Fokus Pembahasan Khusus: "${cleanFocus}"` : '',
+        ytTitle || ytTranscript
+          ? `\nSumber YouTube (${ytTitle}):\n${ytTranscript.slice(0, 14000)}`
+          : '',
         cleanNotes
           ? `\nCatatan Pribadi Pengguna:\n"""\n${cleanNotes.slice(0, 18000)}\n"""`
           : '',
@@ -645,10 +862,13 @@ Deno.serve(async (req: Request) => {
         'Tolong buatkan materi belajar yang PANJANG, MENDALAM, namun TETAP HANGAT dan SANGAT MUDAH DIMENGERTI dalam Bahasa Indonesia sehari-hari.',
         ...baseContextLines,
         '\nKETENTUAN WAJIB:',
-        '1. Sintesis Lintas Sumber ("references"): Cantumkan 3 sampai 5 rujukan nyata mencakup campuran Buku, Jurnal, Majalah, atau Referensi Lain beserta inti wawasannya.',
-        '2. Materi Panjang & Mengalir ("sections"): Buat 5 sampai 6 bagian pembahasan terstruktur. Tiap bagian wajib punya 3-4 paragraf utuh yang kaya penjelasan, sertakan analogi sehari-hari dan intisari.',
-        '3. Poin Penting Ujian ("examKeyPoints"): Buat 5 sampai 6 poin kunci.',
-        '4. Kartu Hafalan ("flashcards"): WAJIB buat 12 sampai 15 kartu hafalan aktif (minimal 10-15 kartu).',
+        '1. Gambaran Umum ("overview"): bigPicture (2-4 kalimat) + 3-4 learningGoals + prerequisiteHint.',
+        '2. Isi Catatan ("studyNotes"): 3 sampai 5 catatan belajar terstruktur.',
+        '3. Peta Konsep ("mindmap"): centerLabel, centerSummary, dan 5 sampai 6 cabang utama beserta subNodes.',
+        '4. Sintesis Lintas Sumber ("references"): Cantumkan 3 sampai 5 rujukan nyata mencakup campuran Buku, Jurnal, Majalah, atau Referensi Lain beserta inti wawasannya.',
+        '5. Materi Panjang & Mengalir ("sections"): Buat 5 sampai 6 bagian pembahasan terstruktur. Tiap bagian wajib punya 3-4 paragraf utuh yang kaya penjelasan, sertakan analogi sehari-hari dan intisari.',
+        '6. Poin Penting Ujian ("examKeyPoints"): Buat 5 sampai 6 poin kunci.',
+        '7. Kartu Hafalan ("flashcards"): WAJIB buat 12 sampai 15 kartu hafalan aktif (minimal 10-15 kartu).',
       ].join('\n');
 
       const quizPromptLines = [
@@ -948,6 +1168,110 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({
         clearerLogic: asTrimmedString(data.clearerLogic),
       });
+    }
+
+    if (route === 'chat') {
+      const userMessage = String(body.message ?? '').trim();
+      if (!userMessage) {
+        return jsonResponse(
+          { error: 'Tulis pertanyaan atau soal yang ingin ditanyakan dulu ya.' },
+          400
+        );
+      }
+      const ctx =
+        body.lessonContext && typeof body.lessonContext === 'object'
+          ? (body.lessonContext as Record<string, string | undefined>)
+          : undefined;
+      const historyLines = Array.isArray(body.history)
+        ? body.history
+            .slice(-8)
+            .map((m: Record<string, unknown>) =>
+              `${m.role === 'assistant' ? 'Teman Belajar' : 'Pengguna'}: ${String(m.text ?? '')
+                .trim()
+                .slice(0, 800)}`
+            )
+            .filter(Boolean)
+        : [];
+      const prompt = [
+        ctx?.title ? `Materi: ${ctx.title}` : 'Percakapan belajar umum',
+        ctx?.overviewSummary ? `Gambaran umum: ${ctx.overviewSummary}` : '',
+        historyLines.length > 0 ? `Riwayat:\n${historyLines.join('\n')}` : '',
+        `Pertanyaan:\n"${userMessage}"`,
+        'Jawab dengan hangat, jernih, runtut, dan sabar dalam Bahasa Indonesia. Sertakan 2-3 saran pertanyaan lanjutan.',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const data = await callGeminiWithFailover<{ reply?: string; suggestions?: string[] }>({
+        apiKey,
+        contents: { role: 'user', parts: [{ text: prompt }] },
+        responseSchema: {
+          type: 'OBJECT',
+          properties: {
+            reply: { type: 'STRING' },
+            suggestions: { type: 'ARRAY', items: { type: 'STRING' } },
+          },
+          required: ['reply', 'suggestions'],
+        },
+        parseError: 'Gagal membaca jawaban AI.',
+        validate: (parsed) => Boolean(parsed && typeof parsed.reply === 'string' && parsed.reply.trim()),
+      });
+      return jsonResponse({
+        reply: asTrimmedString(data.reply),
+        suggestions: Array.isArray(data.suggestions)
+          ? data.suggestions.map((s) => asTrimmedString(s)).filter(Boolean).slice(0, 3)
+          : [],
+      });
+    }
+
+    if (route === 'regenerate-flashcards') {
+      const topic = String(body.topic ?? '').trim();
+      if (!topic) {
+        return jsonResponse({ error: 'Topik materi belum tersedia.' }, 400);
+      }
+      const prompt = [
+        `Topik: "${topic}"`,
+        body.lessonSummary ? `Ringkasan:\n${String(body.lessonSummary).slice(0, 5000)}` : '',
+        'Buatkan 12 sampai 15 kartu hafalan BARU yang segar dalam Bahasa Indonesia santai.',
+      ]
+        .filter(Boolean)
+        .join('\n');
+      const data = await callGeminiWithFailover<{ flashcards?: unknown[] }>({
+        apiKey,
+        contents: { role: 'user', parts: [{ text: prompt }] },
+        responseSchema: {
+          type: 'OBJECT',
+          properties: {
+            flashcards: LESSON_AND_FLASHCARDS_SCHEMA.properties.flashcards,
+          },
+          required: ['flashcards'],
+        },
+        parseError: 'Gagal membuat ulang kartu hafalan.',
+        validate: (parsed) => Boolean(parsed && Array.isArray(parsed.flashcards) && parsed.flashcards.length > 0),
+      });
+      return jsonResponse({ flashcards: normalizeFlashcards(data.flashcards) });
+    }
+
+    if (route === 'regenerate-quiz') {
+      const topic = String(body.topic ?? '').trim();
+      if (!topic) {
+        return jsonResponse({ error: 'Topik materi belum tersedia.' }, 400);
+      }
+      const prompt = [
+        `Topik: "${topic}"`,
+        body.lessonSummary ? `Ringkasan:\n${String(body.lessonSummary).slice(0, 5500)}` : '',
+        'Buatkan TEPAT 25 SOAL pilihan ganda BARU ("mcq") dengan 4 pilihan jawaban dan correctIndex 0..3.',
+      ]
+        .filter(Boolean)
+        .join('\n');
+      const data = await callGeminiWithFailover<{ quiz?: unknown[] }>({
+        apiKey,
+        contents: { role: 'user', parts: [{ text: prompt }] },
+        responseSchema: QUIZ_SET_SCHEMA,
+        parseError: 'Gagal membuat ulang latihan soal.',
+        validate: (parsed) => Boolean(parsed && Array.isArray(parsed.quiz) && parsed.quiz.length > 0),
+      });
+      return jsonResponse({ quiz: normalizeQuizQuestions(data.quiz, 25) });
     }
 
     return jsonResponse({ error: 'Endpoint Lensa/Materi tidak ditemukan.' }, 404);

@@ -4,19 +4,23 @@ import {
   Award,
   CheckCircle2,
   HelpCircle,
+  Lock,
   MessageCircle,
+  RefreshCw,
   RotateCcw,
   Send,
 } from 'lucide-react';
 import type { QuizQuestion } from '../types/study';
 import { postStudyApi } from '../utils/apiClient';
-import { calculateQuizScore } from '../utils/studyLogic';
+import { calculateQuizScore, lockMcqSelection } from '../utils/studyLogic';
 import { MathText } from './MathText';
 
 interface PracticeQuizTabProps {
   topic: string;
   questions: QuizQuestion[];
   lessonKey: string;
+  onRegenerateQuiz?: () => void;
+  isRegeneratingQuiz?: boolean;
 }
 
 interface ShortFeedback {
@@ -33,6 +37,8 @@ export function PracticeQuizTab({
   topic,
   questions,
   lessonKey,
+  onRegenerateQuiz,
+  isRegeneratingQuiz = false,
 }: PracticeQuizTabProps) {
   const [mcqSelections, setMcqSelections] = useState<Record<string, number>>(
     {}
@@ -79,16 +85,14 @@ export function PracticeQuizTab({
     return () => {
       cancelQuizRequests();
     };
-  }, [lessonKey]);
+  }, [lessonKey, questions]);
 
   const handleSelectMcq = (questionId: string, optionIdx: number) => {
-    setMcqSelections((prev) => ({
-      ...prev,
-      [questionId]: optionIdx,
-    }));
+    setMcqSelections((prev) => lockMcqSelection(prev, questionId, optionIdx));
   };
 
   const handleSubmitShort = async (q: QuizQuestion) => {
+    if (shortFeedbacks[q.id]) return;
     const draft = (shortDrafts[q.id] ?? '').trim();
     if (!draft) {
       setShortErrors((prev) => ({
@@ -317,6 +321,22 @@ export function PracticeQuizTab({
           <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Ulangi Semua {score.totalQuestions} Soal</span>
         </button>
+        {onRegenerateQuiz && (
+          <button
+            type="button"
+            onClick={onRegenerateQuiz}
+            disabled={isRegeneratingQuiz}
+            className="btn-editorial inline-flex items-center justify-center gap-2 bg-[#FFFBFB] hover:bg-[#F8ECEF] border border-[#EAD8DD] text-[#2E2327] text-xs sm:text-sm font-medium min-h-[44px] px-5 py-2.5 rounded-lg cursor-pointer disabled:opacity-60 whitespace-nowrap"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 text-[#B85D74] ${isRegeneratingQuiz ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            <span>
+              {isRegeneratingQuiz ? 'Menyiapkan Soal Baru...' : 'Buat Ulang 25 Soal'}
+            </span>
+          </button>
+        )}
       </div>
     </motion.div>
   );
@@ -331,7 +351,8 @@ export function PracticeQuizTab({
               Latihan Soal ({score.totalQuestions} Soal)
             </h2>
             <p className="text-sm text-[#6E5B61] mt-0.5">
-              Jawab pelan-pelan semua soal untuk melihat nilai akhir hingga 100.
+              Sekali memilih jawaban (benar atau salah), jawaban langsung terkunci
+              agar evaluasimu jujur hingga nilai akhir 100.
             </p>
           </div>
 
@@ -382,7 +403,7 @@ export function PracticeQuizTab({
           />
         </div>
 
-        {/* Filter & Reset Controls */}
+        {/* Filter, Reset & Regenerate Controls */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
           <div className="flex flex-wrap items-center gap-2">
             {(
@@ -410,16 +431,34 @@ export function PracticeQuizTab({
             })}
           </div>
 
-          {score.answeredCount > 0 && (
-            <button
-              type="button"
-              onClick={resetQuiz}
-              className="btn-editorial inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg text-xs font-medium bg-[#FFFBFB] hover:bg-[#F8ECEF] border border-[#EAD8DD] text-[#6E5B61] hover:text-[#2E2327] cursor-pointer whitespace-nowrap"
-            >
-              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Ulangi Latihan</span>
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {score.answeredCount > 0 && (
+              <button
+                type="button"
+                onClick={resetQuiz}
+                className="btn-editorial inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg text-xs font-medium bg-[#FFFBFB] hover:bg-[#F8ECEF] border border-[#EAD8DD] text-[#6E5B61] hover:text-[#2E2327] cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Ulangi Latihan</span>
+              </button>
+            )}
+            {onRegenerateQuiz && (
+              <button
+                type="button"
+                onClick={onRegenerateQuiz}
+                disabled={isRegeneratingQuiz}
+                className="btn-editorial inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg text-xs font-medium bg-[#FFFBFB] hover:bg-[#F8ECEF] border border-[#EAD8DD] text-[#B85D74] hover:text-[#A14D63] cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${isRegeneratingQuiz ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {isRegeneratingQuiz ? 'Menyiapkan Soal Baru...' : 'Buat Ulang 25 Soal'}
+                </span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -463,11 +502,17 @@ export function PracticeQuizTab({
                 key={q.id}
                 className="bg-[#F8ECEF] border border-[#EAD8DD] rounded-xl p-6 space-y-4"
               >
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-medium text-[#6E5B61] tabular-nums">
                     Soal {originalIndex + 1} dari {questions.length} ·{' '}
                     {q.type === 'mcq' ? 'Pilihan Ganda' : 'Konsep Singkat'}
                   </span>
+                  {isAnswered && (
+                    <span className="inline-flex items-center gap-1 text-xs text-[#6E5B61]">
+                      <Lock className="w-3 h-3 text-[#B85D74]" aria-hidden="true" />
+                      <span>Jawaban terkunci</span>
+                    </span>
+                  )}
                 </div>
 
                 <h3 className="text-[15.5px] sm:text-base font-medium text-[#2E2327] leading-relaxed">
@@ -500,8 +545,12 @@ export function PracticeQuizTab({
                         <button
                           key={optIdx}
                           type="button"
+                          disabled={hasMcqAnswered}
+                          aria-pressed={isSelected}
                           onClick={() => handleSelectMcq(q.id, optIdx)}
-                          className={`btn-editorial w-full text-left flex items-start gap-3 border rounded-lg min-h-[44px] px-4 py-3 text-sm cursor-pointer ${optionStyle}`}
+                          className={`btn-editorial w-full text-left flex items-start gap-3 border rounded-lg min-h-[44px] px-4 py-3 text-sm ${
+                            hasMcqAnswered ? 'cursor-default' : 'cursor-pointer'
+                          } ${optionStyle}`}
                         >
                           <span className="font-mono text-xs font-semibold mt-0.5 text-[#6E5B61] shrink-0">
                             {String.fromCharCode(65 + optIdx)}.
@@ -527,6 +576,7 @@ export function PracticeQuizTab({
                     <textarea
                       rows={3}
                       value={shortDrafts[q.id] ?? ''}
+                      disabled={Boolean(shortFeedback)}
                       onChange={(e) =>
                         setShortDrafts((prev) => ({
                           ...prev,
@@ -534,7 +584,7 @@ export function PracticeQuizTab({
                         }))
                       }
                       placeholder="Tulis pemahamanmu dengan bahasamu sendiri di sini..."
-                      className="w-full bg-[#FFFBFB] border border-[#EAD8DD] rounded-lg px-4 py-3 text-sm text-[#2E2327] placeholder:text-[#6E5B61]/70 focus:border-[#B85D74] transition-colors duration-250"
+                      className="w-full bg-[#FFFBFB] border border-[#EAD8DD] rounded-lg px-4 py-3 text-sm text-[#2E2327] placeholder:text-[#6E5B61]/70 focus:border-[#B85D74] transition-colors duration-250 disabled:opacity-75"
                     />
 
                     {shortErrors[q.id] && (
@@ -543,21 +593,23 @@ export function PracticeQuizTab({
                       </p>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => handleSubmitShort(q)}
-                        disabled={evaluatingId === q.id}
-                        className="btn-editorial w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#B85D74] hover:bg-[#A14D63] disabled:opacity-60 text-[#FDF7F8] text-xs sm:text-sm font-medium min-h-[44px] px-5 py-2.5 rounded-lg cursor-pointer whitespace-nowrap"
-                      >
-                        <Send className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>
-                          {evaluatingId === q.id
-                            ? 'Lagi menyimak jawabanmu...'
-                            : 'Cek Pemahamanku'}
-                        </span>
-                      </button>
-                    </div>
+                    {!shortFeedback && (
+                      <div className="flex flex-wrap items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => handleSubmitShort(q)}
+                          disabled={evaluatingId === q.id}
+                          className="btn-editorial w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#B85D74] hover:bg-[#A14D63] disabled:opacity-60 text-[#FDF7F8] text-xs sm:text-sm font-medium min-h-[44px] px-5 py-2.5 rounded-lg cursor-pointer whitespace-nowrap"
+                        >
+                          <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>
+                            {evaluatingId === q.id
+                              ? 'Lagi menyimak jawabanmu...'
+                              : 'Cek Pemahamanku'}
+                          </span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -568,7 +620,7 @@ export function PracticeQuizTab({
                       initial={{ opacity: 0, height: 0 }}
                       animate={{ opacity: 1, height: 'auto' }}
                       exit={{ opacity: 0, height: 0 }}
-                      transition={{ duration: 0.52, ease: EASE_CALM }}
+                      transition={{ duration: 0.48, ease: EASE_CALM }}
                       className="overflow-hidden"
                     >
                       <div className="pt-2 space-y-3">
@@ -675,7 +727,7 @@ export function PracticeQuizTab({
                                 animate={{ opacity: 1, height: 'auto' }}
                                 exit={{ opacity: 0, height: 0 }}
                                 transition={{
-                                  duration: 0.52,
+                                  duration: 0.48,
                                   ease: EASE_CALM,
                                 }}
                                 className="overflow-hidden"

@@ -76,26 +76,28 @@
 /* Unhurried, cushioned hover & press interaction */
 .btn-editorial {
   transition:
-    transform 280ms var(--ease-ui),
-    background-color 260ms var(--ease-ui),
-    border-color 260ms var(--ease-ui),
-    color 260ms var(--ease-ui);
+    transform 260ms var(--ease-ui),
+    background-color 240ms var(--ease-ui),
+    border-color 240ms var(--ease-ui),
+    color 240ms var(--ease-ui),
+    opacity 240ms var(--ease-ui);
+  will-change: transform;
 }
 
 @media (hover: hover) {
   .btn-editorial:not(:disabled):hover {
-    transform: translateY(-1.5px);
+    transform: translate3d(0, -1.5px, 0);
   }
 }
 
 .btn-editorial:not(:disabled):active {
-  transform: translateY(1px) scale(0.985);
-  transition-duration: 140ms;
+  transform: translate3d(0, 1px, 0) scale(0.985);
+  transition-duration: 120ms;
 }
 
 /* Slow, smooth 3D Flashcard Flip */
 .perspective-1000 {
-  perspective: 1100px;
+  perspective: 1200px;
 }
 
 .preserve-3d {
@@ -112,7 +114,8 @@
 }
 
 .flip-transition {
-  transition: transform 780ms var(--ease-enter);
+  transition: transform 680ms var(--ease-enter);
+  will-change: transform;
 }
 
 /* Slow, soothing ambient animations (deliberately unhurried) */
@@ -163,6 +166,15 @@
   }
 }
 
+@keyframes vinyl-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .animate-gentle-breathe {
   animation: gentle-breathe 3.8s var(--ease-enter) infinite;
 }
@@ -184,10 +196,15 @@
   animation: pulse-soft-dot 3.4s ease-in-out infinite;
 }
 
+.animate-vinyl-spin {
+  animation: vinyl-spin 11s linear infinite;
+}
+
 [data-ambient-paused="true"] .animate-slow-drift-a,
 [data-ambient-paused="true"] .animate-slow-drift-b,
 [data-ambient-paused="true"] .animate-slow-sway,
-[data-ambient-paused="true"] .animate-pulse-soft-dot {
+[data-ambient-paused="true"] .animate-pulse-soft-dot,
+[data-ambient-paused="true"] .animate-vinyl-spin {
   animation-play-state: paused;
 }
 
@@ -208,7 +225,8 @@
   .animate-slow-drift-a,
   .animate-slow-drift-b,
   .animate-slow-sway,
-  .animate-pulse-soft-dot {
+  .animate-pulse-soft-dot,
+  .animate-vinyl-spin {
     animation: none;
   }
   .animate-gentle-breathe {

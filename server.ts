@@ -4,12 +4,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   handleHealth,
+  handleRegenerateFlashcards,
+  handleRegenerateQuiz,
   handleStudyAnalogy,
+  handleStudyChat,
   handleStudyEvaluateShort,
   handleStudyGenerate,
   handleStudyLens,
   handleStudyLensClarify,
   handleStudySimplify,
+  handleStudyYouTube,
 } from './src/server/studyApiHandlers.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -21,6 +25,10 @@ async function startServer() {
 
   app.get('/api/health', (req, res) => handleHealth(req, res));
   app.post('/api/study/generate', (req, res) => void handleStudyGenerate(req, res));
+  app.post('/api/study/youtube', (req, res) => void handleStudyYouTube(req, res));
+  app.post('/api/study/chat', (req, res) => void handleStudyChat(req, res));
+  app.post('/api/study/regenerate-flashcards', (req, res) => void handleRegenerateFlashcards(req, res));
+  app.post('/api/study/regenerate-quiz', (req, res) => void handleRegenerateQuiz(req, res));
   app.post('/api/study/analogy', (req, res) => void handleStudyAnalogy(req, res));
   app.post('/api/study/simplify', (req, res) => void handleStudySimplify(req, res));
   app.post('/api/study/evaluate-short', (req, res) => void handleStudyEvaluateShort(req, res));

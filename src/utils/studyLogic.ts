@@ -1,10 +1,12 @@
 import type {
+  AttachmentKind,
   FlashcardDeckState,
   FlashcardItem,
   PomodoroPhase,
   QuizQuestion,
   UserStudyProfile,
 } from '../types/study';
+import { detectAttachmentKind } from './documentParser.ts';
 
 export const FOCUS_DURATION_SECONDS = 25 * 60;
 export const REST_DURATION_SECONDS = 5 * 60;
@@ -287,27 +289,24 @@ export function getNextPomodoroPhase(currentPhase: PomodoroPhase): {
   };
 }
 
+export function lockMcqSelection(
+  selections: Record<string, number>,
+  questionId: string,
+  optionIdx: number
+): Record<string, number> {
+  if (Object.prototype.hasOwnProperty.call(selections, questionId)) {
+    return selections;
+  }
+  return {
+    ...selections,
+    [questionId]: optionIdx,
+  };
+}
+
 export function validateAttachmentFile(file: {
   name: string;
   size: number;
   type: string;
-}): { ok: boolean; kind?: 'txt' | 'pdf'; error?: string } {
-  const lower = file.name.toLowerCase();
-  const maxBytes = 8 * 1024 * 1024; // 8 MB
-  if (file.size > maxBytes) {
-    return {
-      ok: false,
-      error: 'Ukuran file maksimal 8 MB supaya proses merangkumnya tetap cepat ya.',
-    };
-  }
-  if (lower.endsWith('.txt') || file.type === 'text/plain') {
-    return { ok: true, kind: 'txt' };
-  }
-  if (lower.endsWith('.pdf') || file.type === 'application/pdf') {
-    return { ok: true, kind: 'pdf' };
-  }
-  return {
-    ok: false,
-    error: 'Saat ini hanya mendukung file catatan .txt atau .pdf ya.',
-  };
+}): { ok: boolean; kind?: AttachmentKind; error?: string } {
+  return detectAttachmentKind(file);
 }

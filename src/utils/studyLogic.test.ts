@@ -10,6 +10,7 @@ import {
   getDefaultAutostartProfile,
   getFlashcardProgressPercent,
   getNextPomodoroPhase,
+  lockMcqSelection,
   markFlashcardDoubtful,
   markFlashcardMastered,
   parseStudyProfile,
@@ -114,7 +115,7 @@ test('validateAttachmentFile accepts .txt and .pdf under 8MB and rejects others'
   assert.equal(badExt.ok, false);
   const tooBig = validateAttachmentFile({
     name: 'besar.pdf',
-    size: 10 * 1024 * 1024,
+    size: 14 * 1024 * 1024,
     type: 'application/pdf',
   });
   assert.equal(tooBig.ok, false);
@@ -157,6 +158,14 @@ test('calculateQuizScore outputs 100 when all 25 questions are answered correctl
   assert.equal(partial.scoreOutOf100, 96);
   assert.equal(partial.isComplete, true);
   assert.equal(partial.isPerfect, false);
+
+  // Test immutable MCQ locking whether right or wrong
+  let selections: Record<string, number> = {};
+  selections = lockMcqSelection(selections, 'q-1', 2);
+  assert.equal(selections['q-1'], 2);
+  const afterAttemptChange = lockMcqSelection(selections, 'q-1', 0);
+  assert.equal(afterAttemptChange['q-1'], 2);
+  assert.equal(afterAttemptChange, selections);
 });
 
 test('safeGetStorageItem and safeSetStorageItem handle throwing or missing storage gracefully', () => {

@@ -13,6 +13,8 @@ import {
   ChevronDown,
   FileText,
   Image as ImageIcon,
+  Link2,
+  MessageCircle,
   ScanLine,
   Search,
   Upload,
@@ -22,8 +24,13 @@ import type {
   InputWorkspaceMode,
   LensImageAttachment,
   NoteAttachment,
+  YouTubeSourceInfo,
 } from '../types/study';
-import { validateAttachmentFile } from '../utils/studyLogic';
+import {
+  parseStudyDocumentFile,
+  parseYouTubeUrlStrict,
+} from '../utils/documentParser';
+import { postStudyApi } from '../utils/apiClient';
 import {
   prepareLensImageFromFile,
   validateLensImageFile,
@@ -40,6 +47,9 @@ interface StudyInputPanelProps {
     topic: string;
     focus?: string;
     notesText?: string;
+    youtubeUrl?: string;
+    youtubeTitle?: string;
+    youtubeTranscript?: string;
     attachment?: NoteAttachment | null;
   }) => void;
   onSolveLens: (payload: {
@@ -79,6 +89,13 @@ export function StudyInputPanel({
   const [showNotesPanel, setShowNotesPanel] = useState(false);
   const [notesText, setNotesText] = useState('');
   const [attachment, setAttachment] = useState<NoteAttachment | null>(null);
+  const [isParsingFile, setIsParsingFile] = useState(false);
+
+  // YouTube source states
+  const [youtubeInput, setYoutubeInput] = useState('');
+  const [youtubeInfo, setYoutubeInfo] = useState<YouTubeSourceInfo | null>(null);
+  const [isFetchingYoutube, setIsFetchingYoutube] = useState(false);
+
   const [formError, setFormError] = useState<string | null>(null);
 
   // Lensa Soal states
@@ -93,65 +110,22 @@ export function StudyInputPanel({
   const lensFileInputRef = useRef<HTMLInputElement | null>(null);
   const topicInputRef = useRef<HTMLInputElement | null>(null);
 
-  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const validation = validateAttachmentFile({
-      name: file.name,
-      size: file.size,
-      type: file.type,
-    });
-
-    if (!validation.ok) {
-      setFormError(validation.error ?? 'File belum bisa dibaca.');
-      e.target.value = '';
-      return;
-    }
-
     setFormError(null);
-
-    if (validation.kind === 'txt') {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const text = typeof reader.result === 'string' ? reader.result : '';
-        if (!text.trim()) {
-          setFormError('File .txt ini tampak kosong. Coba pilih catatan lain ya.');
-          e.target.value = '';
-          return;
-        }
-        setAttachment({
-          fileName: file.name,
-          mimeType: 'text/plain',
-          textContent: text,
-        });
-      };
-      reader.onerror = () => {
-        setFormError('File .txt gagal dibaca dari perangkat. Coba pilih file ulang ya.');
-        e.target.value = '';
-      };
-      reader.readAsText(file);
-    } else {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-        const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
-        if (!base64 || !base64.trim()) {
-          setFormError('File .pdf belum berhasil dibaca. Coba pilih file ulang ya.');
-          e.target.value = '';
-          return;
-        }
-        setAttachment({
-          fileName: file.name,
-          mimeType: 'application/pdf',
-          base64Data: base64,
-        });
-      };
-      reader.onerror = () => {
-        setFormError('File .pdf gagal dibaca dari perangkat. Coba pilih file ulang ya.');
-        e.target.value = '';
-      };
-      reader.readAsDataURL(file);
+    setIsParsingFile(true);
+    try {
+      const parsedAttachment = await parseStudyDocumentFile(file);
+      setAttachment(parsedAttachment);
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : 'File belum berhasil dibaca.'
+      );
+    } finally {
+      setIsParsingFile(false);
+      e.target.value = '';
     }
   };
 
@@ -160,6 +134,40 @@ export function StudyInputPanel({
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
+  };
+
+  const handleFetchYouTube = async () => {
+    if (isFetchingYoutube || isLoading) return;
+    const check = parseYouTubeUrlStrict(youtubeInput);
+    if (!check.ok) {
+      setFormError(check.error);
+      return;
+    }
+
+    setFormError(null);
+    setIsFetchingYoutube(true);
+    try {
+      const info = await postStudyApi<YouTubeSourceInfo>('/api/study/youtube', {
+        url: check.canonicalUrl,
+      });
+      setYoutubeInfo(info);
+      if (!topic.trim() && info.title) {
+        setTopic(info.title);
+      }
+    } catch (err) {
+      setFormError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal mengambil info video YouTube tersebut.'
+      );
+    } finally {
+      setIsFetchingYoutube(false);
+    }
+  };
+
+  const handleClearYoutube = () => {
+    setYoutubeInfo(null);
+    setYoutubeInput('');
   };
 
   const processLensFile = async (file: File) => {
@@ -220,16 +228,33 @@ export function StudyInputPanel({
 
   const handleSubmitMateri = (e: FormEvent) => {
     e.preventDefault();
-    if (isLoading) return;
+    if (isLoading || isParsingFile || isFetchingYoutube) return;
 
     const cleanTopic = topic.trim();
+    const cleanYtInput = youtubeInput.trim();
+    let validatedYtUrl = youtubeInfo?.url;
+
+    if (!validatedYtUrl && cleanYtInput) {
+      const check = parseYouTubeUrlStrict(cleanYtInput);
+      if (!check.ok) {
+        setFormError(check.error);
+        return;
+      }
+      validatedYtUrl = check.canonicalUrl;
+    }
+
     const combinedText = [notesText.trim(), attachment?.textContent?.trim()]
       .filter(Boolean)
       .join('\n\n');
 
-    if (!cleanTopic && !combinedText && !attachment?.base64Data) {
+    if (
+      !cleanTopic &&
+      !combinedText &&
+      !attachment?.base64Data &&
+      !validatedYtUrl
+    ) {
       setFormError(
-        'Ketik judul buku, bab materi, atau topik ujian dulu ya supaya aku bisa merangkumkannya.'
+        'Ketik judul buku/topik, tempel link YouTube, atau unggah materi dulu ya.'
       );
       topicInputRef.current?.focus();
       return;
@@ -240,6 +265,9 @@ export function StudyInputPanel({
       topic: cleanTopic,
       focus: focus.trim() || undefined,
       notesText: combinedText || undefined,
+      youtubeUrl: validatedYtUrl,
+      youtubeTitle: youtubeInfo?.title,
+      youtubeTranscript: youtubeInfo?.transcriptExcerpt,
       attachment: attachment?.base64Data ? attachment : null,
     });
   };
@@ -273,7 +301,7 @@ export function StudyInputPanel({
           <div
             role="group"
             aria-label="Pilih cara belajar"
-            className="grid grid-cols-2 w-full sm:w-auto sm:inline-flex items-center bg-[#FDF7F8] border border-[#EAD8DD] rounded-lg p-1 gap-1"
+            className="grid grid-cols-3 w-full sm:w-auto sm:inline-flex items-center bg-[#FDF7F8] border border-[#EAD8DD] rounded-lg p-1 gap-1"
           >
             <button
               type="button"
@@ -283,13 +311,13 @@ export function StudyInputPanel({
               }}
               aria-pressed={mode === 'materi'}
               disabled={isLoading}
-              className={`btn-editorial w-full sm:w-auto inline-flex items-center justify-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-medium min-h-[40px] px-2 sm:px-3.5 py-2 rounded-md cursor-pointer text-center leading-tight sm:whitespace-nowrap ${
+              className={`btn-editorial w-full sm:w-auto inline-flex items-center justify-center gap-1.5 sm:gap-2 text-[11px] sm:text-sm font-medium min-h-[40px] px-1.5 sm:px-3.5 py-2 rounded-md cursor-pointer text-center leading-tight sm:whitespace-nowrap ${
                 mode === 'materi'
                   ? 'bg-[#B85D74] text-[#FDF7F8]'
                   : 'text-[#6E5B61] hover:text-[#2E2327]'
               }`}
             >
-              <BookOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <BookOpen className="w-3.5 h-3.5 shrink-0 hidden xs:inline sm:inline" aria-hidden="true" />
               <span>Rangkum Materi</span>
             </button>
 
@@ -301,14 +329,33 @@ export function StudyInputPanel({
               }}
               aria-pressed={mode === 'lensa'}
               disabled={isLoading}
-              className={`btn-editorial w-full sm:w-auto inline-flex items-center justify-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-medium min-h-[40px] px-2 sm:px-3.5 py-2 rounded-md cursor-pointer text-center leading-tight sm:whitespace-nowrap ${
+              className={`btn-editorial w-full sm:w-auto inline-flex items-center justify-center gap-1.5 sm:gap-2 text-[11px] sm:text-sm font-medium min-h-[40px] px-1.5 sm:px-3.5 py-2 rounded-md cursor-pointer text-center leading-tight sm:whitespace-nowrap ${
                 mode === 'lensa'
                   ? 'bg-[#B85D74] text-[#FDF7F8]'
                   : 'text-[#6E5B61] hover:text-[#2E2327]'
               }`}
             >
-              <ScanLine className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Lensa Soal (Foto)</span>
+              <ScanLine className="w-3.5 h-3.5 shrink-0 hidden xs:inline sm:inline" aria-hidden="true" />
+              <span>Lensa Soal</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onModeChange('chat');
+                setFormError(null);
+                setLensError(null);
+              }}
+              aria-pressed={mode === 'chat'}
+              disabled={isLoading}
+              className={`btn-editorial w-full sm:w-auto inline-flex items-center justify-center gap-1.5 sm:gap-2 text-[11px] sm:text-sm font-medium min-h-[40px] px-1.5 sm:px-3.5 py-2 rounded-md cursor-pointer text-center leading-tight sm:whitespace-nowrap ${
+                mode === 'chat'
+                  ? 'bg-[#B85D74] text-[#FDF7F8]'
+                  : 'text-[#6E5B61] hover:text-[#2E2327]'
+              }`}
+            >
+              <MessageCircle className="w-3.5 h-3.5 shrink-0 hidden xs:inline sm:inline" aria-hidden="true" />
+              <span>Chat AI</span>
             </button>
           </div>
 
@@ -348,17 +395,21 @@ export function StudyInputPanel({
           >
             {mode === 'lensa'
               ? 'Foto Soal & Pahami Logikanya'
+              : mode === 'chat'
+              ? 'Ngobrol & Pecahkan Soal Bareng AI'
               : 'Mau Belajar Apa Hari Ini?'}
           </h2>
           <p className="mt-1 text-sm text-[#6E5B61]">
             {mode === 'lensa'
               ? 'Foto soal Matematika, Fisika, Kimia, atau materi kuliah apa saja—aku jawab sekaligus jelaskan alur pikirnya supaya langsung nyambung.'
-              : 'Tulis judul buku referensi, nama bab, atau topik ujian apa saja—tanpa harus unggah file.'}
+              : mode === 'chat'
+              ? 'Tanyakan konsep yang membingungkan, minta contoh analogi tambahan, atau tempel soal PR untuk dibedah pelan-pelan di bawah.'
+              : 'Tulis topik ujian, tempel link video YouTube, atau unggah materi PPTX, Word (.docx), Excel (.xlsx), PDF, maupun catatan teks.'}
           </p>
         </div>
       </div>
 
-      {mode === 'materi' ? (
+      {mode === 'materi' && (
         <form onSubmit={handleSubmitMateri} noValidate className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
             {/* Primary Book or Topic Input */}
@@ -442,7 +493,7 @@ export function StudyInputPanel({
             ))}
           </div>
 
-          {/* Quiet Optional Notes Toggle */}
+          {/* Multi-Source Upload (PPTX, Word, Excel, PDF, TXT) & YouTube Toggle */}
           <div className="pt-1 border-t border-[#EAD8DD]/80">
             <button
               type="button"
@@ -450,7 +501,9 @@ export function StudyInputPanel({
               aria-expanded={showNotesPanel}
               className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-[#6E5B61] hover:text-[#2E2327] py-1.5 transition-colors duration-300 cursor-pointer"
             >
-              <span>Punya catatan sendiri? Tempel atau unggah di sini</span>
+              <span>
+                Punya file PPTX, Word, Excel, PDF, catatan, atau link YouTube? Tambah di sini
+              </span>
               <ChevronDown
                 className={`w-4 h-4 transition-transform duration-500 ${
                   showNotesPanel ? 'rotate-180' : ''
@@ -465,17 +518,81 @@ export function StudyInputPanel({
                   initial={{ opacity: 0, height: 0 }}
                   animate={{ opacity: 1, height: 'auto' }}
                   exit={{ opacity: 0, height: 0 }}
-                  transition={{ duration: 0.52, ease: EASE_CALM }}
+                  transition={{ duration: 0.45, ease: EASE_CALM }}
                   className="overflow-hidden"
                 >
-                  <div className="pt-3 space-y-3">
+                  <div className="pt-3 space-y-4">
+                    {/* YouTube Link Loader */}
+                    <div className="space-y-2">
+                      <label
+                        htmlFor="youtube-link-input"
+                        className="block text-xs font-medium text-[#6E5B61]"
+                      >
+                        Link Video YouTube Pembelajaran (opsional)
+                      </label>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <div className="relative flex-1">
+                          <Link2
+                            className="w-4 h-4 text-[#6E5B61] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                            aria-hidden="true"
+                          />
+                          <input
+                            id="youtube-link-input"
+                            type="url"
+                            value={youtubeInput}
+                            onChange={(e) => {
+                              setYoutubeInput(e.target.value);
+                              if (youtubeInfo) setYoutubeInfo(null);
+                              if (formError) setFormError(null);
+                            }}
+                            disabled={isLoading || isFetchingYoutube}
+                            placeholder="https://www.youtube.com/watch?v=... atau https://youtu.be/..."
+                            className="w-full bg-[#FFFBFB] border border-[#EAD8DD] rounded-lg pl-10 pr-4 py-2.5 text-sm text-[#2E2327] placeholder:text-[#6E5B61]/70 focus:border-[#B85D74] transition-colors duration-300"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleFetchYouTube()}
+                          disabled={isLoading || isFetchingYoutube || !youtubeInput.trim()}
+                          className="btn-editorial inline-flex items-center justify-center bg-[#FFFBFB] hover:bg-[#FDF7F8] border border-[#EAD8DD] text-xs font-medium text-[#2E2327] min-h-[42px] px-4 py-2 rounded-lg cursor-pointer disabled:opacity-55 whitespace-nowrap"
+                        >
+                          {isFetchingYoutube ? 'Membaca Video...' : 'Ambil Info Video'}
+                        </button>
+                      </div>
+
+                      {youtubeInfo && (
+                        <div className="flex items-center justify-between gap-3 bg-[#FFFBFB] border border-[#4F7365]/40 rounded-lg px-3.5 py-2.5 text-xs">
+                          <div className="min-w-0">
+                            <p className="font-medium text-[#2E2327] truncate">
+                              Video siap dirangkum: {youtubeInfo.title}
+                            </p>
+                            <p className="text-[#6E5B61]">
+                              {youtubeInfo.authorName ? `${youtubeInfo.authorName} · ` : ''}
+                              {youtubeInfo.hasTranscript
+                                ? 'Transkrip video terbaca otomatis'
+                                : 'Menggunakan judul & konteks topik video'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleClearYoutube}
+                            aria-label="Hapus sumber YouTube"
+                            className="inline-flex items-center justify-center min-w-[34px] min-h-[34px] text-[#6E5B61] hover:text-[#A14D63] cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Personal Notes Textarea */}
                     <div>
                       <label
                         htmlFor="personal-notes-textarea"
                         className="block text-xs font-medium text-[#6E5B61] mb-1.5"
                       >
                         Tempel catatan kuliah atau ringkasanmu (akan digabung
-                        dengan referensi buku)
+                        dengan referensi buku, slide, dan jurnal)
                       </label>
                       <textarea
                         id="personal-notes-textarea"
@@ -491,14 +608,15 @@ export function StudyInputPanel({
                       />
                     </div>
 
+                    {/* Multi-Format Upload Button */}
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex flex-wrap items-center gap-3">
                         <input
                           ref={fileInputRef}
                           id="notes-file-upload"
                           type="file"
-                          accept=".txt,.pdf,text/plain,application/pdf"
-                          onChange={handleFileChange}
+                          accept=".pdf,.pptx,.docx,.xlsx,.csv,.txt,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/plain"
+                          onChange={(e) => void handleFileChange(e)}
                           className="sr-only"
                         />
                         <label
@@ -506,7 +624,11 @@ export function StudyInputPanel({
                           className="btn-editorial inline-flex items-center justify-center gap-2 bg-[#FFFBFB] hover:bg-[#FDF7F8] border border-[#EAD8DD] text-xs font-medium text-[#2E2327] min-h-[44px] px-4 py-2.5 rounded-lg cursor-pointer whitespace-nowrap"
                         >
                           <Upload className="w-3.5 h-3.5 text-[#B85D74]" aria-hidden="true" />
-                          <span>Unggah file .txt atau .pdf</span>
+                          <span>
+                            {isParsingFile
+                              ? 'Membaca isi file...'
+                              : 'Unggah PPTX, Word, Excel, PDF, atau TXT'}
+                          </span>
                         </label>
 
                         {attachment && (
@@ -515,9 +637,16 @@ export function StudyInputPanel({
                               className="w-3.5 h-3.5 text-[#B85D74] shrink-0"
                               aria-hidden="true"
                             />
-                            <span className="max-w-[180px] truncate">
-                              {attachment.fileName}
-                            </span>
+                            <div className="min-w-0">
+                              <p className="max-w-[190px] truncate font-medium">
+                                {attachment.fileName}
+                              </p>
+                              {attachment.summaryLabel && (
+                                <p className="text-[11px] text-[#6E5B61]">
+                                  {attachment.summaryLabel}
+                                </p>
+                              )}
+                            </div>
                             <button
                               type="button"
                               onClick={handleClearAttachment}
@@ -530,7 +659,7 @@ export function StudyInputPanel({
                         )}
                       </div>
                       <span className="text-xs text-[#6E5B61]">
-                        Maksimal 8 MB · .txt atau .pdf
+                        Maks. 12 MB · PPTX, DOCX, XLSX, CSV, PDF, TXT
                       </span>
                     </div>
                   </div>
@@ -552,7 +681,7 @@ export function StudyInputPanel({
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <button
               type="submit"
-              disabled={isLoading}
+              disabled={isLoading || isParsingFile || isFetchingYoutube}
               className="btn-editorial w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#B85D74] hover:bg-[#A14D63] disabled:opacity-60 text-[#FDF7F8] text-sm font-medium min-h-[44px] px-6 py-3 rounded-lg cursor-pointer whitespace-nowrap"
             >
               <span>
@@ -561,7 +690,9 @@ export function StudyInputPanel({
             </button>
           </div>
         </form>
-      ) : (
+      )}
+
+      {mode === 'lensa' && (
         <form
           onSubmit={handleSubmitLens}
           noValidate

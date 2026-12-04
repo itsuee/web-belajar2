@@ -9,7 +9,8 @@ interface MathTextProps {
 
 function renderKatexHtml(expr: string, displayMode: boolean): string | null {
   try {
-    return katex.renderToString(expr, {
+    const cleanedExpr = expr.replace(/\\\\([a-zA-Z]+)/g, '\\$1');
+    return katex.renderToString(cleanedExpr, {
       displayMode,
       throwOnError: false,
       strict: false,

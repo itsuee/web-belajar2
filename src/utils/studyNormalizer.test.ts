@@ -45,6 +45,9 @@ test('normalizeStudyPackage fills missing optional fields and prevents undefined
     'Paragraf satu.',
     'Paragraf dua.',
   ]);
+  assert.ok(normalized.overview && normalized.overview.bigPicture.length > 0);
+  assert.ok(normalized.studyNotes && normalized.studyNotes.length > 0);
+  assert.ok(normalized.mindmap && normalized.mindmap.branches.length > 0);
   assert.deepEqual(normalized.references, []);
   assert.deepEqual(normalized.examKeyPoints, []);
   assert.deepEqual(normalized.flashcards, []);

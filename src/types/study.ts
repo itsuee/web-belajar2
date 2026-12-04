@@ -11,6 +11,39 @@ export interface StudyReferenceSource {
   insight: string;
 }
 
+export interface StudyOverview {
+  bigPicture: string;
+  learningGoals: string[];
+  prerequisiteHint?: string;
+}
+
+export interface StudyNoteItem {
+  id: string;
+  label: string;
+  content: string;
+  highlight?: string;
+}
+
+export interface MindmapSubNode {
+  id: string;
+  label: string;
+  detail: string;
+}
+
+export interface MindmapBranch {
+  id: string;
+  title: string;
+  relationLabel: string;
+  summary: string;
+  subNodes: MindmapSubNode[];
+}
+
+export interface MindmapData {
+  centerLabel: string;
+  centerSummary: string;
+  branches: MindmapBranch[];
+}
+
 export interface LessonSection {
   id: string;
   heading: string;
@@ -44,6 +77,9 @@ export interface StudyPackage {
   title: string;
   subjectContext: string;
   introWarm: string;
+  overview?: StudyOverview;
+  studyNotes?: StudyNoteItem[];
+  mindmap?: MindmapData;
   references?: StudyReferenceSource[];
   sections: LessonSection[];
   examKeyPoints: string[];
@@ -61,16 +97,36 @@ export interface FlashcardDeckState {
 
 export type PomodoroPhase = 'focus' | 'rest';
 
-export type StudyTab = 'materi' | 'flashcards' | 'quiz';
+export type StudyTab = 'materi' | 'mindmap' | 'flashcards' | 'quiz' | 'chat';
+
+export type AttachmentKind = 'txt' | 'pdf' | 'pptx' | 'docx' | 'xlsx' | 'csv';
 
 export interface NoteAttachment {
   fileName: string;
   mimeType: string;
+  kind?: AttachmentKind;
+  summaryLabel?: string;
   textContent?: string;
   base64Data?: string;
 }
 
-export type InputWorkspaceMode = 'materi' | 'lensa';
+export interface YouTubeSourceInfo {
+  url: string;
+  videoId: string;
+  title: string;
+  authorName?: string;
+  transcriptExcerpt: string;
+  hasTranscript: boolean;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  suggestions?: string[];
+}
+
+export type InputWorkspaceMode = 'materi' | 'lensa' | 'chat';
 
 export interface LensImageAttachment {
   fileName: string;

@@ -19,6 +19,7 @@ import {
   REST_DURATION_SECONDS,
 } from '../utils/studyLogic';
 import { playGentleChime } from '../utils/chime';
+import { PomodoroMusicPlayer } from './PomodoroMusicPlayer';
 
 interface HeaderBarProps {
   profile: UserStudyProfile;
@@ -80,11 +81,11 @@ export function HeaderBar({
 
   return (
     <header className="border-b border-[#EAD8DD] bg-[#FDF7F8]/95">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5 lg:gap-4">
           {/* Warm Greeting & Countdown */}
           <div className="min-w-0">
-            <h1 className="font-serif text-xl sm:text-2xl font-medium text-[#2E2327] leading-snug">
+            <h1 className="font-serif text-xl sm:text-[22px] font-medium text-[#2E2327] leading-snug lg:whitespace-nowrap">
               Semangat belajarnya hari ini, {profile.name}
             </h1>
             <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-[13px] text-[#6E5B61]">
@@ -112,11 +113,11 @@ export function HeaderBar({
             </div>
           </div>
 
-          {/* Right Tools: Gentle Pomodoro + Catatan Kecil */}
-          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 w-full md:w-auto max-w-full">
+          {/* Right Tools: Gentle Pomodoro + Musik Fokus + Catatan Kecil */}
+          <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 sm:gap-2.5 w-full lg:w-auto max-w-full shrink-0">
             {/* Minimalist Pomodoro Control */}
             <div
-              className="flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-start gap-1 sm:gap-2 bg-[#F8ECEF] border border-[#EAD8DD] rounded-lg px-2 sm:px-2.5 py-1 w-full sm:w-auto max-w-full"
+              className="flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-start gap-1 sm:gap-1.5 bg-[#F8ECEF] border border-[#EAD8DD] rounded-lg px-2 py-1 w-full sm:w-auto max-w-full"
               aria-label="Pengatur waktu belajar Pomodoro"
             >
               <span className="relative inline-flex items-center justify-center shrink-0">
@@ -174,7 +175,7 @@ export function HeaderBar({
                 type="button"
                 onClick={handleToggleRun}
                 aria-label={isRunning ? 'Jeda timer belajar' : 'Mulai timer belajar'}
-                className="btn-editorial inline-flex items-center justify-center min-w-[34px] sm:min-w-[36px] min-h-[36px] rounded-md text-[#2E2327] hover:bg-[#FFFBFB] cursor-pointer"
+                className="btn-editorial inline-flex items-center justify-center min-w-[34px] min-h-[36px] rounded-md text-[#2E2327] hover:bg-[#FFFBFB] cursor-pointer"
               >
                 {isRunning ? (
                   <Pause className="w-3.5 h-3.5" aria-hidden="true" />
@@ -187,17 +188,23 @@ export function HeaderBar({
                 type="button"
                 onClick={handleReset}
                 aria-label="Atur ulang timer belajar"
-                className="btn-editorial inline-flex items-center justify-center min-w-[34px] sm:min-w-[36px] min-h-[36px] rounded-md text-[#6E5B61] hover:text-[#2E2327] hover:bg-[#FFFBFB] cursor-pointer"
+                className="btn-editorial inline-flex items-center justify-center min-w-[34px] min-h-[36px] rounded-md text-[#6E5B61] hover:text-[#2E2327] hover:bg-[#FFFBFB] cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
 
+            {/* Spotify-style Focus Playlist Popover */}
+            <PomodoroMusicPlayer
+              pomodoroPhase={phase}
+              isPomodoroRunning={isRunning}
+            />
+
             {/* Envelope Button: Catatan Kecil */}
             <button
               type="button"
               onClick={onOpenNoteModal}
-              className="btn-editorial inline-flex items-center justify-center gap-2 bg-[#FFFBFB] hover:bg-[#F8ECEF] border border-[#EAD8DD] text-[#2E2327] text-xs sm:text-sm font-medium min-h-[44px] px-4 py-2 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+              className="btn-editorial inline-flex items-center justify-center gap-2 bg-[#FFFBFB] hover:bg-[#F8ECEF] border border-[#EAD8DD] text-[#2E2327] text-xs sm:text-sm font-medium min-h-[44px] px-3.5 py-2 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
             >
               <Mail className="w-4 h-4 text-[#B85D74]" aria-hidden="true" />
               <span>Catatan Kecil</span>

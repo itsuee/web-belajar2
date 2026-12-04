@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { BookOpen, Layers, Pause, PenTool, Play } from 'lucide-react';
+import {
+  BookOpen,
+  Compass,
+  Layers,
+  MessageCircle,
+  Pause,
+  PenTool,
+  Play,
+} from 'lucide-react';
 import type {
   InputWorkspaceMode,
   LensImageAttachment,
@@ -18,7 +26,10 @@ import {
   safeSetStorageItem,
 } from './utils/studyLogic';
 import {
+  normalizeFlashcards,
   normalizeLensSolution,
+  normalizeMindmap,
+  normalizeQuizQuestions,
   normalizeStudyPackage,
 } from './utils/studyNormalizer';
 import { postStudyApi } from './utils/apiClient';
@@ -30,14 +41,48 @@ import { HeaderBar } from './components/HeaderBar';
 import { StudyInputPanel } from './components/StudyInputPanel';
 import { StudyLoadingState } from './components/StudyLoadingState';
 import { LessonSummaryTab } from './components/LessonSummaryTab';
+import { MindmapTab } from './components/MindmapTab';
 import { FlashcardsTab } from './components/FlashcardsTab';
 import { PracticeQuizTab } from './components/PracticeQuizTab';
+import { ChatAiPanel } from './components/ChatAiPanel';
 import { LensSolutionView } from './components/LensSolutionView';
 import { EncouragementModal } from './components/EncouragementModal';
 
 const PROFILE_STORAGE_KEY = 'lembar_belajar_profile_v1';
 const NOTE_STORAGE_KEY = 'lembar_belajar_note_v1';
 const EASE_CALM = [0.22, 1, 0.36, 1] as const;
+
+interface GeneratePayload {
+  topic: string;
+  focus?: string;
+  notesText?: string;
+  youtubeUrl?: string;
+  youtubeTitle?: string;
+  youtubeTranscript?: string;
+  attachment?: NoteAttachment | null;
+}
+
+function buildLessonSummaryText(pkg: StudyPackage): string {
+  const parts: string[] = [];
+  if (pkg.overview?.bigPicture) {
+    parts.push(`Gambaran Umum: ${pkg.overview.bigPicture}`);
+  }
+  if (pkg.studyNotes && pkg.studyNotes.length > 0) {
+    parts.push(
+      `Isi Catatan:\n${pkg.studyNotes
+        .map((n) => `- ${n.label}: ${n.content}`)
+        .join('\n')}`
+    );
+  }
+  if (pkg.sections.length > 0) {
+    parts.push(
+      `Ringkasan Bagian:\n${pkg.sections
+        .map((s) => `- ${s.heading}: ${s.keyTakeaway || s.paragraphs[0] || ''}`)
+        .join('\n')}`
+    );
+  }
+  return parts.join('\n\n').slice(0, 5200);
+}
 
 export default function App() {
   const [profile, setProfile] = useState<UserStudyProfile | null>(() => {
@@ -78,12 +123,9 @@ export default function App() {
   const [loadingMode, setLoadingMode] = useState<'materi' | 'lensa'>('materi');
   const [loadingTopic, setLoadingTopic] = useState('');
   const [apiError, setApiError] = useState<string | null>(null);
-  const [lastPayload, setLastPayload] = useState<{
-    topic: string;
-    focus?: string;
-    notesText?: string;
-    attachment?: NoteAttachment | null;
-  } | null>(null);
+  const [isRegeneratingCards, setIsRegeneratingCards] = useState(false);
+  const [isRegeneratingQuiz, setIsRegeneratingQuiz] = useState(false);
+  const [lastPayload, setLastPayload] = useState<GeneratePayload | null>(null);
   const [lastLensPayload, setLastLensPayload] = useState<{
     image: LensImageAttachment;
     extraQuestion?: string;
@@ -91,18 +133,37 @@ export default function App() {
   const [lastRequestType, setLastRequestType] = useState<'materi' | 'lensa'>('materi');
 
   const activeRequestRef = useRef<AbortController | null>(null);
+  const regenCardsAbortRef = useRef<AbortController | null>(null);
+  const regenQuizAbortRef = useRef<AbortController | null>(null);
+  const lessonKeyRef = useRef<string>(lessonKey);
+  lessonKeyRef.current = lessonKey;
+
+  const cancelRegenerationRequests = () => {
+    if (regenCardsAbortRef.current) {
+      regenCardsAbortRef.current.abort();
+      regenCardsAbortRef.current = null;
+    }
+    if (regenQuizAbortRef.current) {
+      regenQuizAbortRef.current.abort();
+      regenQuizAbortRef.current = null;
+    }
+    setIsRegeneratingCards(false);
+    setIsRegeneratingQuiz(false);
+  };
 
   const cancelActiveRequest = () => {
     if (activeRequestRef.current) {
       activeRequestRef.current.abort();
       activeRequestRef.current = null;
     }
+    cancelRegenerationRequests();
   };
 
   useEffect(() => {
     return () => {
       cancelActiveRequest();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -121,12 +182,7 @@ export default function App() {
     safeSetStorageItem(NOTE_STORAGE_KEY, newNote);
   };
 
-  const handleGenerateStudy = async (payload: {
-    topic: string;
-    focus?: string;
-    notesText?: string;
-    attachment?: NoteAttachment | null;
-  }) => {
+  const handleGenerateStudy = async (payload: GeneratePayload) => {
     cancelActiveRequest();
     const controller = new AbortController();
     activeRequestRef.current = controller;
@@ -137,7 +193,13 @@ export default function App() {
     setIsLoading(true);
     setLoadingMode('materi');
     setApiError(null);
-    setLoadingTopic(payload.topic || payload.attachment?.fileName || '');
+    setLoadingTopic(
+      payload.topic ||
+        payload.youtubeTitle ||
+        payload.attachment?.fileName ||
+        payload.youtubeUrl ||
+        ''
+    );
 
     try {
       const data = await postStudyApi<StudyPackage>(
@@ -146,6 +208,9 @@ export default function App() {
           topic: payload.topic,
           focus: payload.focus,
           notesText: payload.notesText,
+          youtubeUrl: payload.youtubeUrl,
+          youtubeTitle: payload.youtubeTitle,
+          youtubeTranscript: payload.youtubeTranscript,
           fileBase64: payload.attachment?.base64Data,
           fileMimeType: payload.attachment?.mimeType,
           fileName: payload.attachment?.fileName,
@@ -159,7 +224,10 @@ export default function App() {
       }
 
       const normalized = normalizeStudyPackage(data, {
-        topic: payload.topic || payload.attachment?.fileName,
+        topic:
+          payload.topic ||
+          payload.youtubeTitle ||
+          payload.attachment?.fileName,
         focus: payload.focus,
       });
 
@@ -203,6 +271,7 @@ export default function App() {
     const controller = new AbortController();
     activeRequestRef.current = controller;
 
+    setInputMode('lensa');
     setLastRequestType('lensa');
     setLastLensPayload(payload);
     setIsLoading(true);
@@ -261,8 +330,137 @@ export default function App() {
     }
   };
 
+  const handleRegenerateFlashcards = async () => {
+    if (!studyPackage || isRegeneratingCards) return;
+
+    regenCardsAbortRef.current?.abort();
+    const controller = new AbortController();
+    regenCardsAbortRef.current = controller;
+    const reqLessonKey = lessonKey;
+
+    setIsRegeneratingCards(true);
+    setApiError(null);
+
+    try {
+      const data = await postStudyApi<{ flashcards?: unknown[] }>(
+        '/api/study/regenerate-flashcards',
+        {
+          topic: studyPackage.title || studyPackage.topic,
+          focus: studyPackage.focus,
+          lessonSummary: buildLessonSummaryText(studyPackage),
+          existingFronts: studyPackage.flashcards.map((c) => c.front),
+        },
+        undefined,
+        { signal: controller.signal }
+      );
+
+      if (
+        controller.signal.aborted ||
+        regenCardsAbortRef.current !== controller ||
+        lessonKeyRef.current !== reqLessonKey
+      ) {
+        return;
+      }
+
+      const nextCards = normalizeFlashcards(data.flashcards);
+      if (nextCards.length === 0) {
+        throw new Error(
+          'Maaf, kartu hafalan baru belum berhasil disusun. Coba ulangi sebentar lagi ya.'
+        );
+      }
+
+      setStudyPackage((prev) =>
+        prev ? { ...prev, flashcards: nextCards } : prev
+      );
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        return;
+      }
+      if (regenCardsAbortRef.current === controller) {
+        setApiError(
+          err instanceof Error
+            ? err.message
+            : 'Gagal membuat ulang kartu hafalan. Coba lagi sebentar ya.'
+        );
+      }
+    } finally {
+      if (regenCardsAbortRef.current === controller) {
+        regenCardsAbortRef.current = null;
+        setIsRegeneratingCards(false);
+      }
+    }
+  };
+
+  const handleRegenerateQuiz = async () => {
+    if (!studyPackage || isRegeneratingQuiz) return;
+
+    regenQuizAbortRef.current?.abort();
+    const controller = new AbortController();
+    regenQuizAbortRef.current = controller;
+    const reqLessonKey = lessonKey;
+
+    setIsRegeneratingQuiz(true);
+    setApiError(null);
+
+    try {
+      const data = await postStudyApi<{ quiz?: unknown[] }>(
+        '/api/study/regenerate-quiz',
+        {
+          topic: studyPackage.title || studyPackage.topic,
+          focus: studyPackage.focus,
+          lessonSummary: buildLessonSummaryText(studyPackage),
+          existingQuestions: studyPackage.quiz.map((q) => q.question),
+        },
+        undefined,
+        { signal: controller.signal }
+      );
+
+      if (
+        controller.signal.aborted ||
+        regenQuizAbortRef.current !== controller ||
+        lessonKeyRef.current !== reqLessonKey
+      ) {
+        return;
+      }
+
+      const nextQuiz = normalizeQuizQuestions(data.quiz, 25);
+      if (nextQuiz.length === 0) {
+        throw new Error(
+          'Maaf, 25 soal latihan baru belum berhasil dibuat. Coba ulangi sebentar lagi ya.'
+        );
+      }
+
+      setStudyPackage((prev) =>
+        prev ? { ...prev, quiz: nextQuiz } : prev
+      );
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        return;
+      }
+      if (regenQuizAbortRef.current === controller) {
+        setApiError(
+          err instanceof Error
+            ? err.message
+            : 'Gagal membuat ulang 25 soal latihan. Coba lagi sebentar ya.'
+        );
+      }
+    } finally {
+      if (regenQuizAbortRef.current === controller) {
+        regenQuizAbortRef.current = null;
+        setIsRegeneratingQuiz(false);
+      }
+    }
+  };
+
   const handleLoadSamplePreview = () => {
     cancelActiveRequest();
+    setInputMode('materi');
     setIsLoading(false);
     setApiError(null);
     setLensSolution(null);
@@ -273,6 +471,7 @@ export default function App() {
 
   const handleLoadSampleLens = () => {
     cancelActiveRequest();
+    setInputMode('lensa');
     setIsLoading(false);
     setApiError(null);
     setStudyPackage(null);
@@ -292,6 +491,28 @@ export default function App() {
       </div>
     );
   }
+
+  const lessonTabs: Array<{
+    id: StudyTab;
+    label: string;
+    icon: typeof BookOpen;
+  }> = studyPackage
+    ? [
+        { id: 'materi', label: 'Materi & Ringkasan', icon: BookOpen },
+        { id: 'mindmap', label: 'Peta Konsep', icon: Compass },
+        {
+          id: 'flashcards',
+          label: `Kartu Hafalan (${studyPackage.flashcards.length})`,
+          icon: Layers,
+        },
+        {
+          id: 'quiz',
+          label: `Latihan Soal (${studyPackage.quiz.length})`,
+          icon: PenTool,
+        },
+        { id: 'chat', label: 'Tanya AI', icon: MessageCircle },
+      ]
+    : [];
 
   return (
     <div
@@ -323,7 +544,10 @@ export default function App() {
           >
             <StudyInputPanel
               mode={inputMode}
-              onModeChange={setInputMode}
+              onModeChange={(nextMode) => {
+                setInputMode(nextMode);
+                setApiError(null);
+              }}
               isLoading={isLoading}
               onGenerate={handleGenerateStudy}
               onSolveLens={handleSolveLens}
@@ -372,7 +596,7 @@ export default function App() {
             )}
           </AnimatePresence>
 
-          {/* Loading or Active Study Workspace */}
+          {/* Loading, Chat Mode, Lens Result, or Active Study Workspace */}
           <AnimatePresence mode="wait">
             {isLoading ? (
               <StudyLoadingState
@@ -380,6 +604,16 @@ export default function App() {
                 topic={loadingTopic}
                 mode={loadingMode}
               />
+            ) : inputMode === 'chat' ? (
+              <motion.div
+                key="standalone-chat-panel"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 8 }}
+                transition={{ duration: 0.55, ease: EASE_CALM }}
+              >
+                <ChatAiPanel studyPackage={studyPackage} />
+              </motion.div>
             ) : lensSolution ? (
               <motion.div
                 key={lensKey}
@@ -404,56 +638,46 @@ export default function App() {
                 transition={{ duration: 0.6, ease: EASE_CALM }}
                 className="space-y-6"
               >
-                {/* Three-Tab Navigation */}
+                {/* Five-Tab Navigation with Shared-Layout Underline */}
                 <div
                   role="tablist"
                   aria-label="Mode belajar"
                   className="flex items-center gap-1 sm:gap-2 border-b border-[#EAD8DD] overflow-x-auto"
                 >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === 'materi'}
-                    onClick={() => setActiveTab('materi')}
-                    className={`btn-editorial inline-flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 cursor-pointer whitespace-nowrap shrink-0 ${
-                      activeTab === 'materi'
-                        ? 'border-[#B85D74] text-[#2E2327]'
-                        : 'border-transparent text-[#6E5B61] hover:text-[#2E2327]'
-                    }`}
-                  >
-                    <BookOpen className="w-4 h-4" aria-hidden="true" />
-                    <span>Materi &amp; Ringkasan</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === 'flashcards'}
-                    onClick={() => setActiveTab('flashcards')}
-                    className={`btn-editorial inline-flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 cursor-pointer whitespace-nowrap shrink-0 ${
-                      activeTab === 'flashcards'
-                        ? 'border-[#B85D74] text-[#2E2327]'
-                        : 'border-transparent text-[#6E5B61] hover:text-[#2E2327]'
-                    }`}
-                  >
-                    <Layers className="w-4 h-4" aria-hidden="true" />
-                    <span>Kartu Hafalan ({studyPackage.flashcards.length})</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === 'quiz'}
-                    onClick={() => setActiveTab('quiz')}
-                    className={`btn-editorial inline-flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 cursor-pointer whitespace-nowrap shrink-0 ${
-                      activeTab === 'quiz'
-                        ? 'border-[#B85D74] text-[#2E2327]'
-                        : 'border-transparent text-[#6E5B61] hover:text-[#2E2327]'
-                    }`}
-                  >
-                    <PenTool className="w-4 h-4" aria-hidden="true" />
-                    <span>Latihan Soal ({studyPackage.quiz.length})</span>
-                  </button>
+                  {lessonTabs.map((tab) => {
+                    const Icon = tab.icon;
+                    const isActive = activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => setActiveTab(tab.id)}
+                        className={`relative btn-editorial inline-flex items-center gap-2 px-3.5 sm:px-4 py-3 text-xs sm:text-sm font-medium cursor-pointer whitespace-nowrap shrink-0 ${
+                          isActive
+                            ? 'text-[#2E2327]'
+                            : 'text-[#6E5B61] hover:text-[#2E2327]'
+                        }`}
+                      >
+                        <Icon
+                          className={`w-4 h-4 ${
+                            isActive ? 'text-[#B85D74]' : ''
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span>{tab.label}</span>
+                        {isActive && (
+                          <motion.span
+                            layoutId="study-tab-underline"
+                            transition={{ duration: 0.35, ease: EASE_CALM }}
+                            aria-hidden="true"
+                            className="absolute bottom-0 left-0 right-0 h-[2px] bg-[#B85D74]"
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 {/* Tab Panels with Unhurried Crossfade + Settle */}
@@ -465,9 +689,32 @@ export default function App() {
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: 6 }}
-                      transition={{ duration: 0.52, ease: EASE_CALM }}
+                      transition={{ duration: 0.48, ease: EASE_CALM }}
                     >
                       <LessonSummaryTab studyPackage={studyPackage} />
+                    </motion.div>
+                  )}
+
+                  {activeTab === 'mindmap' && (
+                    <motion.div
+                      key="tab-mindmap"
+                      role="tabpanel"
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 6 }}
+                      transition={{ duration: 0.48, ease: EASE_CALM }}
+                    >
+                      <MindmapTab
+                        mindmap={
+                          studyPackage.mindmap ??
+                          normalizeMindmap(undefined, {
+                            title: studyPackage.title,
+                            introWarm: studyPackage.introWarm,
+                            sections: studyPackage.sections,
+                          })
+                        }
+                        lessonTitle={studyPackage.title}
+                      />
                     </motion.div>
                   )}
 
@@ -478,11 +725,15 @@ export default function App() {
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: 6 }}
-                      transition={{ duration: 0.52, ease: EASE_CALM }}
+                      transition={{ duration: 0.48, ease: EASE_CALM }}
                     >
                       <FlashcardsTab
                         cards={studyPackage.flashcards}
                         lessonKey={lessonKey}
+                        onRegenerateCards={() =>
+                          void handleRegenerateFlashcards()
+                        }
+                        isRegeneratingCards={isRegeneratingCards}
                       />
                     </motion.div>
                   )}
@@ -494,13 +745,28 @@ export default function App() {
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: 6 }}
-                      transition={{ duration: 0.52, ease: EASE_CALM }}
+                      transition={{ duration: 0.48, ease: EASE_CALM }}
                     >
                       <PracticeQuizTab
                         topic={studyPackage.title || studyPackage.topic}
                         questions={studyPackage.quiz}
                         lessonKey={lessonKey}
+                        onRegenerateQuiz={() => void handleRegenerateQuiz()}
+                        isRegeneratingQuiz={isRegeneratingQuiz}
                       />
+                    </motion.div>
+                  )}
+
+                  {activeTab === 'chat' && (
+                    <motion.div
+                      key="tab-chat"
+                      role="tabpanel"
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 6 }}
+                      transition={{ duration: 0.48, ease: EASE_CALM }}
+                    >
+                      <ChatAiPanel studyPackage={studyPackage} />
                     </motion.div>
                   )}
                 </AnimatePresence>
@@ -526,9 +792,18 @@ export default function App() {
                     strokeLinejoin="round"
                   >
                     <path d="M32 52V24" />
-                    <path d="M32 36c-7 0-12-4.5-12-10.5 6 0 11 4.2 12 10.5Z" fill="#F8ECEF" />
-                    <path d="M32 31c7 0 12-4.5 12-10.5-6 0-11 4.2-12 10.5Z" fill="#F8ECEF" />
-                    <path d="M32 24c-5.5 0-9-4.5-9-9.5 4.2 1.2 7 3.8 9 7.2 2-3.4 4.8-6 9-7.2 0 5-3.5 9.5-9 9.5Z" fill="#F3D9E0" />
+                    <path
+                      d="M32 36c-7 0-12-4.5-12-10.5 6 0 11 4.2 12 10.5Z"
+                      fill="#F8ECEF"
+                    />
+                    <path
+                      d="M32 31c7 0 12-4.5 12-10.5-6 0-11 4.2-12 10.5Z"
+                      fill="#F8ECEF"
+                    />
+                    <path
+                      d="M32 24c-5.5 0-9-4.5-9-9.5 4.2 1.2 7 3.8 9 7.2 2-3.4 4.8-6 9-7.2 0 5-3.5 9.5-9 9.5Z"
+                      fill="#F3D9E0"
+                    />
                   </svg>
                 </div>
                 <h3 className="font-serif text-xl text-[#2E2327]">
@@ -537,7 +812,7 @@ export default function App() {
                 <p className="text-sm text-[#6E5B61] max-w-md mx-auto leading-relaxed">
                   {inputMode === 'lensa'
                     ? 'Ambil foto soal atau tempel tangkapan layar di atas untuk mendapat jawaban lengkap beserta alur logika yang mudah dipahami.'
-                    : 'Ketik judul buku atau bab apa pun di atas untuk mulai membaca ringkasan yang gampang dicerna, berlatih kartu hafalan, dan mengerjakan latihan soal.'}
+                    : 'Ketik judul buku, tempel link YouTube, atau unggah materi PPTX, Word, Excel, dan PDF di atas untuk membaca ringkasan, peta konsep, kartu hafalan, dan latihan soal.'}
                 </p>
               </motion.div>
             )}

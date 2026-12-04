@@ -16,6 +16,11 @@ import {
   normalizeReferenceSources,
   normalizeStudyPackage,
 } from '../utils/studyNormalizer.ts';
+import {
+  decodeXmlEntities,
+  parseYouTubeUrlStrict,
+} from '../utils/documentParser.ts';
+import type { YouTubeSourceInfo } from '../types/study.ts';
 
 export {
   normalizeFlashcards,
@@ -400,6 +405,101 @@ const lessonAndFlashcardsSchema = {
       description:
         'Paragraf pembuka 2-3 kalimat yang ramah dan menenangkan untuk memulai topik.',
     },
+    overview: {
+      type: Type.OBJECT,
+      description:
+        'Gambaran umum (big picture) sebelum masuk ke detail supaya pembaca tahu peta besarnya lebih dulu.',
+      properties: {
+        bigPicture: {
+          type: Type.STRING,
+          description:
+            'Penjelasan menyeluruh 2-4 kalimat tentang apa inti bab ini dan kenapa penting dipahami.',
+        },
+        learningGoals: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: '3 sampai 4 target pemahaman utama setelah membaca materi ini.',
+        },
+        prerequisiteHint: {
+          type: Type.STRING,
+          description: '1 kalimat pengingat konsep dasar prasyarat sebelum mulai.',
+        },
+      },
+      required: ['bigPicture', 'learningGoals'],
+    },
+    studyNotes: {
+      type: Type.ARRAY,
+      description:
+        '3 sampai 5 catatan belajar terstruktur (Isi Catatan) yang merangkum poin penting materi + catatan/slide/file lampiran pengguna.',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          id: { type: Type.STRING },
+          label: { type: Type.STRING, description: 'Label singkat topik catatan.' },
+          content: {
+            type: Type.STRING,
+            description: 'Isi catatan padat namun tetap mengalir 2-3 kalimat.',
+          },
+          highlight: {
+            type: Type.STRING,
+            description: '1 kalimat highlight atau pengingat cepat yang wajib diingat.',
+          },
+        },
+        required: ['id', 'label', 'content'],
+      },
+    },
+    mindmap: {
+      type: Type.OBJECT,
+      description:
+        'Struktur peta konsep (mindmap) bercabang 5 sampai 6 cabang utama dari pusat topik.',
+      properties: {
+        centerLabel: {
+          type: Type.STRING,
+          description: 'Label singkat inti topik di pusat peta konsep (2-5 kata).',
+        },
+        centerSummary: {
+          type: Type.STRING,
+          description: 'Penjelasan 1-2 kalimat tentang pusat topik.',
+        },
+        branches: {
+          type: Type.ARRAY,
+          description: '5 sampai 6 cabang utama konsep.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              id: { type: Type.STRING },
+              title: { type: Type.STRING, description: 'Judul singkat cabang (2-4 kata).' },
+              relationLabel: {
+                type: Type.STRING,
+                description: 'Kata penghubung singkat dari pusat ke cabang, misal: "alur proses".',
+              },
+              summary: {
+                type: Type.STRING,
+                description: 'Ringkasan 1-2 kalimat isi cabang ini.',
+              },
+              subNodes: {
+                type: Type.ARRAY,
+                description: '2 sampai 3 sub-simpul detail di bawah cabang.',
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    id: { type: Type.STRING },
+                    label: { type: Type.STRING, description: 'Label sub-simpul singkat (2-4 kata).' },
+                    detail: {
+                      type: Type.STRING,
+                      description: 'Penjelasan 1-2 kalimat yang jelas tentang sub-simpul.',
+                    },
+                  },
+                  required: ['id', 'label', 'detail'],
+                },
+              },
+            },
+            required: ['id', 'title', 'relationLabel', 'summary', 'subNodes'],
+          },
+        },
+      },
+      required: ['centerLabel', 'centerSummary', 'branches'],
+    },
     references: {
       type: Type.ARRAY,
       description:
@@ -485,6 +585,9 @@ const lessonAndFlashcardsSchema = {
     'title',
     'subjectContext',
     'introWarm',
+    'overview',
+    'studyNotes',
+    'mindmap',
     'references',
     'sections',
     'examKeyPoints',
@@ -613,6 +716,151 @@ export function handleHealth(req: ApiRequest, res: ApiResponse): void {
   sendJson(res, 200, { ok: true, hasApiKey: Boolean(process.env.GEMINI_API_KEY?.trim()) });
 }
 
+function isAllowedYouTubeCaptionUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === 'www.youtube.com' ||
+      host.endsWith('.youtube.com') ||
+      host.endsWith('.googlevideo.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchYouTubeContext(
+  rawUrl: string
+): Promise<YouTubeSourceInfo> {
+  const parsedUrl = parseYouTubeUrlStrict(rawUrl);
+  if (!parsedUrl.ok) {
+    const err = new Error(`INVALID_ARGUMENT: ${parsedUrl.error}`);
+    (err as { status?: number; userMessage?: string }).status = 400;
+    (err as { userMessage?: string }).userMessage = parsedUrl.error;
+    throw err;
+  }
+
+  const { videoId, canonicalUrl } = parsedUrl;
+  let title = '';
+  let authorName = '';
+
+  try {
+    const oembedEndpoint = `https://www.youtube.com/oembed?url=${encodeURIComponent(
+      canonicalUrl
+    )}&format=json`;
+    const oembedRes = await fetch(oembedEndpoint, {
+      signal: AbortSignal.timeout(7000),
+      headers: { Accept: 'application/json' },
+    });
+    if (oembedRes.ok) {
+      const oembedJson = (await oembedRes.json()) as {
+        title?: string;
+        author_name?: string;
+      };
+      title = (oembedJson.title ?? '').trim();
+      authorName = (oembedJson.author_name ?? '').trim();
+    }
+  } catch {
+    // Fallback to watch page metadata below
+  }
+
+  let transcriptExcerpt = '';
+  try {
+    const watchRes = await fetch(canonicalUrl, {
+      signal: AbortSignal.timeout(9000),
+      headers: {
+        'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
+        'User-Agent': 'Mozilla/5.0 (compatible; StudyNotesLoader/1.0)',
+      },
+    });
+    if (watchRes.ok) {
+      const html = await watchRes.text();
+      if (!title) {
+        const ogTitleMatch = html.match(
+          /<meta\s+property="og:title"\s+content="([^"]+)"/i
+        );
+        if (ogTitleMatch?.[1]) {
+          title = decodeXmlEntities(ogTitleMatch[1]).trim();
+        }
+      }
+
+      const captionBlockMatch = html.match(
+        /"captionTracks":\s*(\[[\s\S]*?\])/
+      );
+      if (captionBlockMatch?.[1]) {
+        const tracks = JSON.parse(captionBlockMatch[1]) as Array<{
+          baseUrl?: string;
+          languageCode?: string;
+        }>;
+        const preferredTrack =
+          tracks.find((t) => t.languageCode?.startsWith('id')) ??
+          tracks.find((t) => t.languageCode?.startsWith('en')) ??
+          tracks[0];
+
+        if (
+          preferredTrack?.baseUrl &&
+          isAllowedYouTubeCaptionUrl(preferredTrack.baseUrl)
+        ) {
+          const capRes = await fetch(preferredTrack.baseUrl, {
+            signal: AbortSignal.timeout(8000),
+          });
+          if (capRes.ok) {
+            const capXml = await capRes.text();
+            const chunks: string[] = [];
+            const textTagRegex = /<(?:text|p)\b[^>]*>([\s\S]*?)<\/(?:text|p)>/g;
+            let m: RegExpExecArray | null;
+            while ((m = textTagRegex.exec(capXml)) !== null) {
+              const stripped = decodeXmlEntities(
+                (m[1] ?? '').replace(/<[^>]+>/g, ' ')
+              )
+                .replace(/\s+/g, ' ')
+                .trim();
+              if (stripped) {
+                chunks.push(stripped);
+              }
+            }
+            transcriptExcerpt = chunks.join(' ').slice(0, 14_000);
+          }
+        }
+      }
+    }
+  } catch {
+    // Watch page/captions are best-effort; oEmbed title may still be present
+  }
+
+  return {
+    url: canonicalUrl,
+    videoId,
+    title: title || `Video YouTube (${videoId})`,
+    ...(authorName ? { authorName } : {}),
+    transcriptExcerpt,
+    hasTranscript: transcriptExcerpt.length > 40,
+  };
+}
+
+export async function handleStudyYouTube(
+  req: ApiRequest,
+  res: ApiResponse
+): Promise<void> {
+  if (!handlePreflightAndMethod(req, res, 'POST')) return;
+  try {
+    const body = await readJsonBody<{ url?: string }>(req);
+    const parsedUrl = parseYouTubeUrlStrict(body.url ?? '');
+    if (!parsedUrl.ok) {
+      sendJson(res, 400, { error: parsedUrl.error });
+      return;
+    }
+
+    const info = await fetchYouTubeContext(parsedUrl.canonicalUrl);
+    sendJson(res, 200, info);
+  } catch (err) {
+    const { status, message } = logRouteError('/api/study/youtube', err);
+    sendJson(res, status, { error: message });
+  }
+}
+
 export async function handleStudyGenerate(
   req: ApiRequest,
   res: ApiResponse
@@ -623,21 +871,42 @@ export async function handleStudyGenerate(
       topic?: string;
       focus?: string;
       notesText?: string;
+      youtubeUrl?: string;
+      youtubeTitle?: string;
+      youtubeTranscript?: string;
       fileBase64?: string;
       fileMimeType?: string;
       fileName?: string;
     }>(req);
 
-    const cleanTopic = (body.topic ?? '').trim();
+    let cleanTopic = (body.topic ?? '').trim();
     const cleanFocus = (body.focus ?? '').trim();
     const cleanNotes = (body.notesText ?? '').trim();
+    const cleanYouTubeUrl = (body.youtubeUrl ?? '').trim();
+    let ytTitle = (body.youtubeTitle ?? '').trim();
+    let ytTranscript = (body.youtubeTranscript ?? '').trim();
     const fileBase64 = body.fileBase64;
     const fileMimeType = body.fileMimeType;
     const fileName = body.fileName;
 
-    if (!cleanTopic && !cleanNotes && !fileBase64) {
+    if (cleanYouTubeUrl && !ytTitle && !ytTranscript) {
+      const parsedYt = parseYouTubeUrlStrict(cleanYouTubeUrl);
+      if (!parsedYt.ok) {
+        sendJson(res, 400, { error: parsedYt.error });
+        return;
+      }
+      const ytInfo = await fetchYouTubeContext(parsedYt.canonicalUrl);
+      ytTitle = ytInfo.title;
+      ytTranscript = ytInfo.transcriptExcerpt;
+    }
+
+    if (!cleanTopic && ytTitle) {
+      cleanTopic = ytTitle;
+    }
+
+    if (!cleanTopic && !cleanNotes && !fileBase64 && !ytTranscript && !cleanYouTubeUrl) {
       sendJson(res, 400, {
-        error: 'Tuliskan judul buku, bab materi, atau topik yang ingin dipelajari dulu ya.',
+        error: 'Tuliskan judul buku, bab materi, link YouTube, atau unggah catatan dulu ya.',
       });
       return;
     }
@@ -645,10 +914,17 @@ export async function handleStudyGenerate(
     const ai = getGeminiClient();
 
     const baseContextLines = [
-      cleanTopic ? `Topik / Judul Buku / Bab: "${cleanTopic}"` : 'Topik: Berdasarkan catatan terlampir',
+      cleanTopic ? `Topik / Judul Buku / Bab: "${cleanTopic}"` : 'Topik: Berdasarkan catatan atau sumber terlampir',
       cleanFocus ? `Fokus Pembahasan Khusus: "${cleanFocus}"` : '',
+      ytTitle || ytTranscript
+        ? `\nSumber Video YouTube ("${ytTitle || cleanYouTubeUrl}"):\n${
+            ytTranscript
+              ? `Transkrip video:\n"""\n${ytTranscript.slice(0, 14000)}\n"""`
+              : `Gunakan judul video "${ytTitle}" untuk menyusun materi yang relevan dan terstruktur.`
+          }`
+        : '',
       cleanNotes
-        ? `\nCatatan Pribadi Pengguna (gabungkan dan perkaya bersama pengetahuan buku, jurnal, dan majalah):\n"""\n${cleanNotes.slice(0, 18000)}\n"""`
+        ? `\nCatatan / Slide / Dokumen Pribadi Pengguna (gabungkan dan perkaya bersama pengetahuan buku, jurnal, dan majalah):\n"""\n${cleanNotes.slice(0, 18000)}\n"""`
         : '',
       fileName ? `\nFile lampiran disertakan: ${fileName}` : '',
     ].filter(Boolean);
@@ -657,10 +933,13 @@ export async function handleStudyGenerate(
       'Tolong buatkan materi belajar yang PANJANG, MENDALAM, namun TETAP HANGAT dan SANGAT MUDAH DIMENGERTI dalam Bahasa Indonesia sehari-hari.',
       ...baseContextLines,
       '\nKETENTUAN WAJIB:',
-      '1. Sintesis Lintas Sumber ("references"): Cantumkan 3 sampai 5 rujukan nyata dan relevan yang mencakup campuran Buku Teks, Jurnal Ilmiah, dan Majalah Sains/Edukasi (atau Referensi Lain) beserta inti wawasan dari tiap sumber tersebut.',
-      '2. Materi Panjang & Mengalir ("sections"): Buat 5 sampai 6 bagian pembahasan terstruktur dari dasar ke penerapan & miskonsepsi umum. Tiap bagian wajib punya 3-4 paragraf yang cukup panjang dan bernas (jangan pelit penjelasan), sertakan analogi sehari-hari, dan poin intisari.',
-      '3. Poin Penting Ujian ("examKeyPoints"): Buat 5 sampai 6 poin kunci yang paling sering diujikan.',
-      '4. Kartu Hafalan ("flashcards"): WAJIB buat antara 12 sampai 15 kartu hafalan aktif (minimal 10-15 kartu) dengan tanya-jawab ringkas serta hint.',
+      '1. Gambaran Umum ("overview"): Berikan ringkasan gambaran besar sebelum detail (bigPicture 2-4 kalimat, 3-4 learningGoals, dan prerequisiteHint).',
+      '2. Isi Catatan ("studyNotes"): Buat 3 sampai 5 kartu catatan terstruktur yang merangkum poin penting + isi catatan/slide/dokumen/video pengguna bila ada.',
+      '3. Peta Konsep ("mindmap"): Buat struktur mindmap dengan centerLabel singkat, centerSummary, dan 5 sampai 6 cabang utama (masing-masing dengan relationLabel, summary, dan 2-3 subNodes).',
+      '4. Sintesis Lintas Sumber ("references"): Cantumkan 3 sampai 5 rujukan nyata dan relevan yang mencakup campuran Buku Teks, Jurnal Ilmiah, dan Majalah Sains/Edukasi (atau Referensi Lain) beserta inti wawasan dari tiap sumber tersebut.',
+      '5. Materi Panjang & Mengalir ("sections"): Buat 5 sampai 6 bagian pembahasan terstruktur dari dasar ke penerapan & miskonsepsi umum. Tiap bagian wajib punya 3-4 paragraf yang cukup panjang dan bernas (jangan pelit penjelasan), sertakan analogi sehari-hari, dan poin intisari.',
+      '6. Poin Penting Ujian ("examKeyPoints"): Buat 5 sampai 6 poin kunci yang paling sering diujikan.',
+      '7. Kartu Hafalan ("flashcards"): WAJIB buat antara 12 sampai 15 kartu hafalan aktif (minimal 10-15 kartu) dengan tanya-jawab ringkas serta hint.',
     ].join('\n');
 
     const quizPromptLines = [
@@ -1104,6 +1383,252 @@ export async function handleStudyLensClarify(
     });
   } catch (err) {
     const { status, message } = logRouteError('/api/study/lens-clarify', err);
+    sendJson(res, status, { error: message });
+  }
+}
+
+export async function handleStudyChat(
+  req: ApiRequest,
+  res: ApiResponse
+): Promise<void> {
+  if (!handlePreflightAndMethod(req, res, 'POST')) return;
+  try {
+    const body = await readJsonBody<{
+      message?: string;
+      history?: Array<{ role?: string; text?: string }>;
+      lessonContext?: {
+        title?: string;
+        subjectContext?: string;
+        overviewSummary?: string;
+        sectionsSummary?: string;
+        notesSummary?: string;
+      };
+    }>(req);
+
+    const userMessage = (body.message ?? '').trim();
+    if (!userMessage) {
+      sendJson(res, 400, { error: 'Tulis pertanyaan atau soal yang ingin ditanyakan dulu ya.' });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    const ctx = body.lessonContext;
+    const historyLines = Array.isArray(body.history)
+      ? body.history
+          .slice(-8)
+          .map((m) =>
+            `${m.role === 'assistant' ? 'Teman Belajar' : 'Pengguna'}: ${(m.text ?? '')
+              .trim()
+              .slice(0, 800)}`
+          )
+          .filter(Boolean)
+      : [];
+
+    const contextBlock = ctx?.title
+      ? [
+          `KONTEKS MATERI YANG SEDANG DIPELAJARI:`,
+          `Judul: ${ctx.title}`,
+          ctx.subjectContext ? `Bidang: ${ctx.subjectContext}` : '',
+          ctx.overviewSummary ? `Gambaran Umum: ${ctx.overviewSummary}` : '',
+          ctx.notesSummary ? `Catatan Inti: ${ctx.notesSummary}` : '',
+          ctx.sectionsSummary ? `Ringkasan Bagian:\n${ctx.sectionsSummary}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : 'KONTEKS: Percakapan belajar umum / pemecahan soal mandiri.';
+
+    const prompt = [
+      contextBlock,
+      historyLines.length > 0
+        ? `\nRIWAYAT OBROLAN SEBELUMNYA:\n${historyLines.join('\n')}`
+        : '',
+      `\nPERTANYAAN PENGGUNA SEKARANG:\n"${userMessage}"`,
+      `\nTugasmu: Jawab dengan hangat, jernih, runtut, dan sabar dalam Bahasa Indonesia yang mudah dimengerti. Jika ini soal hitungan atau logika, tunjukkan langkah berpikirnya pelan-pelan dan gunakan '$...$' atau '$$...$$' untuk rumus agar rapi. Sertakan 2 sampai 3 saran pertanyaan lanjutan singkat.`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const data = await generateContentResilient<{
+      reply?: string;
+      suggestions?: string[];
+    }>(ai, {
+      contents: prompt,
+      systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+      attemptTimeoutMs: 18_000,
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          reply: {
+            type: Type.STRING,
+            description:
+              'Jawaban hangat, jelas, dan tuntas dalam Bahasa Indonesia sehari-hari.',
+          },
+          suggestions: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description: '2 sampai 3 ide pertanyaan lanjutan singkat untuk memperdalam pemahaman.',
+          },
+        },
+        required: ['reply', 'suggestions'],
+      },
+      parseError: 'Gagal membaca jawaban AI.',
+      validate: (parsed) =>
+        Boolean(parsed && typeof parsed.reply === 'string' && parsed.reply.trim()),
+    });
+
+    sendJson(res, 200, {
+      reply: data.reply!.trim(),
+      suggestions: Array.isArray(data.suggestions)
+        ? data.suggestions.map((s) => String(s).trim()).filter(Boolean).slice(0, 3)
+        : [],
+    });
+  } catch (err) {
+    const { status, message } = logRouteError('/api/study/chat', err);
+    sendJson(res, status, { error: message });
+  }
+}
+
+export async function handleRegenerateFlashcards(
+  req: ApiRequest,
+  res: ApiResponse
+): Promise<void> {
+  if (!handlePreflightAndMethod(req, res, 'POST')) return;
+  try {
+    const body = await readJsonBody<{
+      topic?: string;
+      focus?: string;
+      lessonSummary?: string;
+      existingFronts?: string[];
+    }>(req);
+
+    const topic = (body.topic ?? '').trim();
+    if (!topic) {
+      sendJson(res, 400, { error: 'Topik materi belum tersedia untuk membuat ulang kartu.' });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    const existingList = Array.isArray(body.existingFronts)
+      ? body.existingFronts.slice(0, 20).map((f, i) => `${i + 1}. ${f}`).join('\n')
+      : '';
+
+    const prompt = [
+      `Topik Materi: "${topic}"`,
+      body.focus ? `Fokus: "${body.focus}"` : '',
+      body.lessonSummary ? `Ringkasan Materi:\n${body.lessonSummary.slice(0, 5000)}` : '',
+      existingList
+        ? `\nKartu lama yang JANGAN diulang pertanyaannya:\n${existingList}`
+        : '',
+      `\nBuatkan 12 sampai 15 kartu hafalan BARU yang segar, menguji sudut pandang lain atau detail penting dari materi ini, dalam Bahasa Indonesia yang santai dan gampang diingat.`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const data = await generateContentResilient<{ flashcards?: unknown[] }>(ai, {
+      contents: prompt,
+      systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          flashcards: lessonAndFlashcardsSchema.properties.flashcards,
+        },
+        required: ['flashcards'],
+      },
+      parseError: 'Gagal membuat ulang kartu hafalan.',
+      validate: (parsed) =>
+        Boolean(parsed && Array.isArray(parsed.flashcards) && parsed.flashcards.length > 0),
+    });
+
+    const flashcards = normalizeFlashcards(data.flashcards);
+    if (flashcards.length === 0) {
+      throw new Error('MALFORMED_JSON_RESPONSE: Kartu hafalan baru kosong.');
+    }
+    sendJson(res, 200, { flashcards });
+  } catch (err) {
+    const { status, message } = logRouteError('/api/study/regenerate-flashcards', err);
+    sendJson(res, status, { error: message });
+  }
+}
+
+export async function handleRegenerateQuiz(
+  req: ApiRequest,
+  res: ApiResponse
+): Promise<void> {
+  if (!handlePreflightAndMethod(req, res, 'POST')) return;
+  try {
+    const body = await readJsonBody<{
+      topic?: string;
+      focus?: string;
+      lessonSummary?: string;
+      existingQuestions?: string[];
+    }>(req);
+
+    const topic = (body.topic ?? '').trim();
+    if (!topic) {
+      sendJson(res, 400, { error: 'Topik materi belum tersedia untuk membuat ulang soal.' });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    const existingList = Array.isArray(body.existingQuestions)
+      ? body.existingQuestions
+          .slice(0, 25)
+          .map((q, i) => `${i + 1}. ${q.slice(0, 95)}`)
+          .join('\n')
+      : '';
+
+    const prompt = [
+      `Topik Materi: "${topic}"`,
+      body.focus ? `Fokus: "${body.focus}"` : '',
+      body.lessonSummary ? `Ringkasan Materi:\n${body.lessonSummary.slice(0, 5500)}` : '',
+      existingList
+        ? `\nDaftar soal sebelumnya (buatkan skenario, angka, atau sudut pandang yang BERBEDA):\n${existingList}`
+        : '',
+      `\nKETENTUAN WAJIB:\n1. Buat TEPAT 25 SOAL pilihan ganda BARU ("mcq") dengan 4 pilihan jawaban dan correctIndex 0..3.\n2. Sebar kesulitan seimbang (dasar, logika/penerapan, studi kasus/analisis).\n3. Jelaskan alasannya dengan hangat dan mudah dimengerti.`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const first = await generateContentResilient<{ quiz?: unknown[] }>(ai, {
+      contents: prompt,
+      systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+      responseSchema: quizSetSchema,
+      parseError: 'Gagal membuat ulang latihan soal.',
+      validate: (parsed) =>
+        Boolean(parsed && Array.isArray(parsed.quiz) && parsed.quiz.length > 0),
+    });
+
+    let quiz = normalizeQuizQuestions(first.quiz, 25);
+    if (quiz.length > 0 && quiz.length < 25) {
+      const missingCount = 25 - quiz.length;
+      const topUpPrompt = [
+        `Buatkan TEPAT ${missingCount} soal pilihan ganda ("mcq") TAMBAHAN yang BERBEDA agar genap 25 soal untuk topik "${topic}".`,
+        `Jangan ulangi:\n${quiz.map((q, idx) => `${idx + 1}. ${q.question.slice(0, 80)}`).join('\n')}`,
+      ].join('\n');
+      try {
+        const extra = await generateContentResilient<{ quiz?: unknown[] }>(ai, {
+          contents: topUpPrompt,
+          systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+          responseSchema: quizSetSchema,
+          parseError: 'Gagal melengkapi soal tambahan.',
+          validate: (parsed) =>
+            Boolean(parsed && Array.isArray(parsed.quiz) && parsed.quiz.length > 0),
+        });
+        quiz = normalizeQuizQuestions(
+          [...quiz, ...(Array.isArray(extra.quiz) ? extra.quiz : [])],
+          25
+        );
+      } catch {
+        // keep initial questions if top-up fails
+      }
+    }
+
+    if (quiz.length === 0) {
+      throw new Error('MALFORMED_JSON_RESPONSE: Soal latihan baru kosong.');
+    }
+    sendJson(res, 200, { quiz });
+  } catch (err) {
+    const { status, message } = logRouteError('/api/study/regenerate-quiz', err);
     sendJson(res, status, { error: message });
   }
 }

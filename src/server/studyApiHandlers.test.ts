@@ -5,8 +5,12 @@ import type { ApiRequest, ApiResponse } from './studyApiHandlers';
 import {
   formatApiError,
   handleHealth,
+  handleRegenerateFlashcards,
+  handleRegenerateQuiz,
+  handleStudyChat,
   handleStudyGenerate,
   handleStudyLens,
+  handleStudyYouTube,
   normalizeFlashcards,
   normalizeQuizQuestions,
   normalizeReferenceSources,
@@ -158,4 +162,35 @@ test('normalizeQuizQuestions deduplicates, clamps correctIndex, enforces 4 optio
   assert.equal(normalized[0].correctIndex, 0);
   assert.equal(normalized[0].options?.length, 4);
   assert.equal(normalized[24].id, 'q-25');
+});
+
+test('handleStudyYouTube, handleStudyChat, handleRegenerateFlashcards, handleRegenerateQuiz reject invalid inputs cleanly', async () => {
+  const ytBad = createMockRes();
+  await handleStudyYouTube(
+    createMockReq({ method: 'POST', body: { url: 'http://127.0.0.1:8080/internal' } }),
+    ytBad.res
+  );
+  assert.equal(ytBad.getStatus(), 400);
+  assert.ok(String(ytBad.getJson().error).includes('youtube.com'));
+
+  const chatEmpty = createMockRes();
+  await handleStudyChat(
+    createMockReq({ method: 'POST', body: { message: '   ' } }),
+    chatEmpty.res
+  );
+  assert.equal(chatEmpty.getStatus(), 400);
+
+  const regenCardsEmpty = createMockRes();
+  await handleRegenerateFlashcards(
+    createMockReq({ method: 'POST', body: { topic: '' } }),
+    regenCardsEmpty.res
+  );
+  assert.equal(regenCardsEmpty.getStatus(), 400);
+
+  const regenQuizEmpty = createMockRes();
+  await handleRegenerateQuiz(
+    createMockReq({ method: 'POST', body: { topic: '' } }),
+    regenQuizEmpty.res
+  );
+  assert.equal(regenQuizEmpty.getStatus(), 400);
 });

@@ -8,6 +8,167 @@ export const SAMPLE_STUDY_PACKAGE: StudyPackage = {
     'Biologi Sel · Rujukan Buku Campbell, Jurnal Nature Reviews, & Majalah Scientific American',
   introWarm:
     'Santai aja, bayangkan sel itu bukan sekadar gambar rumit di buku teks, melainkan sebuah kota pintar yang sangat teratur. Di sini kita gabungkan penjelasan buku ajar kuliah, temuan jurnal riset terbaru, sampai ulasan majalah sains populer supaya gambarannya utuh dan gampang banget nempel di kepala.',
+  overview: {
+    bigPicture:
+      'Bab ini memetakan bagaimana sel bekerja sebagai unit kehidupan terkecil yang terorganisir: mulai dari pemisahan ruang (prokariotik vs eukariotik), alur produksi & pengiriman protein, dinamika pembangkitan energi di mitokondria & kloroplas, hingga peran membran sebagai penjaga gerbang selektif dan penerima pesan kimia.',
+    learningGoals: [
+      'Membedakan struktur dasar sel prokariotik, eukariotik hewan, dan eukariotik tumbuhan tanpa sekadar menghafal tabel.',
+      'Melacak alur sintesis sampai ekspor protein melewati nukleus, ribosom, RE Kasar, Badan Golgi, dan membran plasma.',
+      'Memahami cara kerja membran mosaik fluida serta perbedaan transpor pasif (tanpa ATP) dan transpor aktif (butuh ATP).',
+    ],
+    prerequisiteHint:
+      'Cukup ingat bahwa semua sel hidup selalu dibungkus membran, punya instruksi DNA, dan membutuhkan energi (ATP) untuk bertahan.',
+  },
+  studyNotes: [
+    {
+      id: 'note-1',
+      label: 'Catatan Cepat Pembeda Sel',
+      content:
+        'Semua sel punya 4 modal wajib: membran plasma, sitosol, DNA, dan ribosom. Bedanya: prokariotik tidak punya membran inti (DNA di nukleoid), sedangkan eukariotik menyimpan DNA di dalam nukleus bermembran ganda.',
+      highlight: 'Sel hewan punya sentriol & lisosom; sel tumbuhan punya dinding sel, kloroplas, dan vakuola sentral besar.',
+    },
+    {
+      id: 'note-2',
+      label: 'Jalur Ekspor Protein (Sistem Endomembran)',
+      content:
+        'Urutan wajib yang hampir selalu ditanyakan di ujian: DNA (Nukleus) disalin jadi mRNA → Ribosom di RE Kasar merakit protein → Vesikel transpor → Badan Golgi menyortir & memberi label gula → Vesikel sekresi → Eksositosis keluar sel.',
+      highlight: 'RE Halus tidak punya ribosom: tugasnya membuat lipid dan menetralkan racun di sel hati.',
+    },
+    {
+      id: 'note-3',
+      label: 'Ringkasan Transpor Membran & Tekanan Turgor',
+      content:
+        'Difusi, osmosis, dan difusi terfasilitasi bergerak dari konsentrasi tinggi ke rendah TANPA ATP. Sebaliknya, pompa Na⁺/K⁺ melawan gradien dan WAJIB memakai ATP.',
+      highlight: 'Dalam air murni (hipotonik), sel hewan pecah (lisis) sementara sel tumbuhan menggembung segar (turgid).',
+    },
+  ],
+  mindmap: {
+    centerLabel: 'Kehidupan di Dalam Sel',
+    centerSummary:
+      'Sel bekerja seperti kota pintar terpadu: memiliki pusat arsip genetik, jalur logistik protein, pembangkit energi dinamis, dan gerbang komunikasi selektif.',
+    branches: [
+      {
+        id: 'branch-1',
+        title: 'Arsitektur Dasar',
+        relationLabel: 'dua tipe utama',
+        summary:
+          'Pembagian mendasar antara sel prokariotik tanpa sekat membran dan sel eukariotik dengan ruang organel terkompartementalisasi.',
+        subNodes: [
+          {
+            id: 'sub-1-1',
+            label: 'Sel Prokariotik',
+            detail: 'Bakteri & arkea; DNA melingkar di nukleoid terbuka sehingga transkripsi-translasi berjalan serentak sangat cepat.',
+          },
+          {
+            id: 'sub-1-2',
+            label: 'Sel Eukariotik',
+            detail: 'Memiliki nukleus bermembran ganda dan organel khusus agar reaksi metabolisme yang berbeda tidak saling bertabrakan.',
+          },
+          {
+            id: 'sub-1-3',
+            label: '4 Modal Bersama',
+            detail: 'Membran plasma, sitosol, DNA, dan ribosom selalu ada pada setiap sel hidup.',
+          },
+        ],
+      },
+      {
+        id: 'branch-2',
+        title: 'Sistem Endomembran',
+        relationLabel: 'pabrik & logistik',
+        summary:
+          'Jalur terkoordinasi dari penyalinan gen di nukleus hingga pengiriman protein matang keluar atau ke organel target.',
+        subNodes: [
+          {
+            id: 'sub-2-1',
+            label: 'Nukleus & Ribosom',
+            detail: 'Nukleus menyalin instruksi mRNA; ribosom menerjemahkannya menjadi rantai asam amino.',
+          },
+          {
+            id: 'sub-2-2',
+            label: 'RE Kasar & Halus',
+            detail: 'RE Kasar melipat protein ekspor; RE Halus membuat lipid serta mendetoksifikasi obat & racun.',
+          },
+          {
+            id: 'sub-2-3',
+            label: 'Badan Golgi & Vesikel',
+            detail: 'Menempelkan label glikoprotein (kode pos) dan mengirim paket protein lewat eksositosis.',
+          },
+        ],
+      },
+      {
+        id: 'branch-3',
+        title: 'Energi & Endosimbiosis',
+        relationLabel: 'pembangkit tenaga',
+        summary:
+          'Mitokondria dan kloroplas memasok energi kimia sel dengan riwayat evolusi dari bakteri purba.',
+        subNodes: [
+          {
+            id: 'sub-3-1',
+            label: 'Mitokondria Dinamis',
+            detail: 'Berfusi & berfisi sesuai kebutuhan ATP; krista berlipat memperluas area pembentukan 30–32 ATP per glukosa.',
+          },
+          {
+            id: 'sub-3-2',
+            label: 'Kloroplas Tumbuhan',
+            detail: 'Menangkap cahaya matahari untuk membentuk gula lewat fotosintesis.',
+          },
+          {
+            id: 'sub-3-3',
+            label: 'Bukti Endosimbiosis',
+            detail: 'Punya membran ganda, DNA melingkar sendiri, dan ribosom 70S mirip bakteri.',
+          },
+        ],
+      },
+      {
+        id: 'branch-4',
+        title: 'Membran Mosaik Fluida',
+        relationLabel: 'gerbang & antena',
+        summary:
+          'Lapisan ganda fosfolipid yang lentur berkat kolesterol, sekaligus mengatur lalu lintas molekul dan sinyal hormon.',
+        subNodes: [
+          {
+            id: 'sub-4-1',
+            label: 'Fluiditas & Kolesterol',
+            detail: 'Kolesterol menjaga membran tetap lentur di suhu dingin sekaligus kokoh di suhu hangat.',
+          },
+          {
+            id: 'sub-4-2',
+            label: 'Transpor Pasif vs Aktif',
+            detail: 'Difusi & osmosis menuruni gradien tanpa ATP; pompa Na⁺/K⁺ melawan gradien butuh ATP.',
+          },
+          {
+            id: 'sub-4-3',
+            label: 'Reseptor Sinyal',
+            detail: 'Protein permukaan menangkap pesan hormon tanpa hormonnya perlu menerobos masuk sel.',
+          },
+        ],
+      },
+      {
+        id: 'branch-5',
+        title: 'Kebersihan & Rangka Sel',
+        relationLabel: 'penjaga bentuk',
+        summary:
+          'Organel daur ulang, rangka mikrotubulus, serta struktur khas yang membedakan sel hewan dan tumbuhan.',
+        subNodes: [
+          {
+            id: 'sub-5-1',
+            label: 'Lisosom & Peroksisom',
+            detail: 'Lisosom mendaur ulang organel rusak; peroksisom menetralkan H₂O₂ beracun menjadi air & oksigen.',
+          },
+          {
+            id: 'sub-5-2',
+            label: 'Sitoskeleton',
+            detail: 'Mikrotubulus jadi rel transportasi vesikel; mikrofilamen & filamen intermediet menjaga bentuk.',
+          },
+          {
+            id: 'sub-5-3',
+            label: 'Tekanan Turgor',
+            detail: 'Vakuola sentral & dinding sel tumbuhan mencegah lisis di larutan hipotonik dan menjaga tanaman tegak.',
+          },
+        ],
+      },
+    ],
+  },
   references: [
     {
       id: 'ref-1',

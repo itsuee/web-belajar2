@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { BookMarked, Library, Lightbulb, RefreshCw } from 'lucide-react';
+import {
+  BookMarked,
+  Compass,
+  FileText,
+  Library,
+  Lightbulb,
+  RefreshCw,
+} from 'lucide-react';
 import type { StudyPackage } from '../types/study';
 import { postStudyApi } from '../utils/apiClient';
 import { MathText } from './MathText';
@@ -37,6 +44,8 @@ export function LessonSummaryTab({ studyPackage }: LessonSummaryTabProps) {
     };
   }, [lessonSignature]);
 
+  const overview = studyPackage.overview;
+  const studyNotes = studyPackage.studyNotes ?? [];
   const references = studyPackage.references ?? [];
   const sections = studyPackage.sections ?? [];
   const examKeyPoints = studyPackage.examKeyPoints ?? [];
@@ -119,6 +128,103 @@ export function LessonSummaryTab({ studyPackage }: LessonSummaryTabProps) {
           {studyPackage.introWarm}
         </p>
       </header>
+
+      {/* Gambaran Umum (Big Picture Overview) */}
+      {overview && (
+        <section
+          aria-labelledby="lesson-overview-title"
+          className="bg-[#F8ECEF] border border-[#EAD8DD] rounded-xl p-6 sm:p-7 space-y-4"
+        >
+          <div className="flex items-center gap-2.5">
+            <Compass className="w-4 h-4 text-[#B85D74]" aria-hidden="true" />
+            <h3
+              id="lesson-overview-title"
+              className="font-serif text-lg sm:text-xl font-medium text-[#2E2327]"
+            >
+              Gambaran Umum Materi
+            </h3>
+          </div>
+
+          <p className="max-w-prose text-[15px] leading-relaxed text-[#2E2327]">
+            <MathText text={overview.bigPicture} />
+          </p>
+
+          {overview.learningGoals.length > 0 && (
+            <div className="space-y-2 pt-1">
+              <p className="text-xs font-semibold text-[#B85D74]">
+                Setelah selesai membaca, kamu bakal paham:
+              </p>
+              <ul className="space-y-2 text-sm leading-relaxed text-[#2E2327]">
+                {overview.learningGoals.map((goal, idx) => (
+                  <li key={idx} className="flex items-start gap-2.5">
+                    <span
+                      aria-hidden="true"
+                      className="font-mono text-xs font-semibold text-[#B85D74] mt-0.5 tabular-nums shrink-0"
+                    >
+                      {String(idx + 1).padStart(2, '0')}.
+                    </span>
+                    <span>
+                      <MathText text={goal} />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {overview.prerequisiteHint && (
+            <p className="text-xs sm:text-[13px] text-[#6E5B61] border-t border-[#EAD8DD] pt-3">
+              <span className="font-semibold text-[#2E2327]">Modal awal: </span>
+              <MathText text={overview.prerequisiteHint} />
+            </p>
+          )}
+        </section>
+      )}
+
+      {/* Isi Catatan (Structured Study Notes) */}
+      {studyNotes.length > 0 && (
+        <section
+          aria-labelledby="study-notes-title"
+          className="bg-[#FFFBFB] border border-[#EAD8DD] rounded-xl p-6 sm:p-7 space-y-4"
+        >
+          <div className="flex items-center gap-2.5">
+            <FileText className="w-4 h-4 text-[#B85D74]" aria-hidden="true" />
+            <h3
+              id="study-notes-title"
+              className="font-serif text-lg sm:text-xl font-medium text-[#2E2327]"
+            >
+              Isi Catatan Inti
+            </h3>
+          </div>
+          <p className="text-xs sm:text-sm text-[#6E5B61]">
+            Rangkuman catatan padat yang siap kamu baca ulang cepat sebelum kuis
+            atau ujian.
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {studyNotes.map((note, idx) => (
+              <div
+                key={note.id}
+                className="bg-[#FDF7F8] border border-[#EAD8DD] rounded-xl p-4 sm:p-5 space-y-2"
+              >
+                <p className="text-xs font-semibold text-[#B85D74]">
+                  Catatan {String(idx + 1).padStart(2, '0')} · {note.label}
+                </p>
+                <p className="text-sm leading-relaxed text-[#2E2327]">
+                  <MathText text={note.content} />
+                </p>
+                {note.highlight && (
+                  <p className="text-xs text-[#6E5B61] border-t border-[#EAD8DD]/75 pt-2">
+                    <span className="font-semibold text-[#2E2327]">
+                      Sorotan:{' '}
+                    </span>
+                    <MathText text={note.highlight} />
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Lesson Sections */}
       <div className="space-y-9">

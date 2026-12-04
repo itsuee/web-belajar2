@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, HelpCircle, RotateCcw } from 'lucide-react';
+import { Check, HelpCircle, RefreshCw, RotateCcw } from 'lucide-react';
 import type { FlashcardDeckState, FlashcardItem } from '../types/study';
 import {
   createFlashcardDeckState,
@@ -13,11 +13,18 @@ import { MathText } from './MathText';
 interface FlashcardsTabProps {
   cards: FlashcardItem[];
   lessonKey: string;
+  onRegenerateCards?: () => void;
+  isRegeneratingCards?: boolean;
 }
 
 const EASE_CALM = [0.22, 1, 0.36, 1] as const;
 
-export function FlashcardsTab({ cards, lessonKey }: FlashcardsTabProps) {
+export function FlashcardsTab({
+  cards,
+  lessonKey,
+  onRegenerateCards,
+  isRegeneratingCards = false,
+}: FlashcardsTabProps) {
   const [deck, setDeck] = useState<FlashcardDeckState>(() =>
     createFlashcardDeckState(cards)
   );
@@ -65,7 +72,7 @@ export function FlashcardsTab({ cards, lessonKey }: FlashcardsTabProps) {
     <div className="max-w-2xl mx-auto space-y-6">
       {/* Progress Header & Thin Dusty Rose Progress Bar */}
       <div className="space-y-2.5">
-        <div className="flex items-center justify-between text-xs sm:text-sm text-[#6E5B61]">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-[#6E5B61]">
           <span>
             Sudah paham{' '}
             <strong className="font-semibold text-[#2E2327] tabular-nums">
@@ -73,9 +80,27 @@ export function FlashcardsTab({ cards, lessonKey }: FlashcardsTabProps) {
             </strong>{' '}
             kartu
           </span>
-          <span className="tabular-nums">
-            Sisa antrean: {deck.queue.length} kartu
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="tabular-nums">
+              Sisa antrean: {deck.queue.length} kartu
+            </span>
+            {onRegenerateCards && (
+              <button
+                type="button"
+                onClick={onRegenerateCards}
+                disabled={isRegeneratingCards}
+                className="btn-editorial inline-flex items-center gap-1.5 text-xs font-medium text-[#B85D74] hover:text-[#A14D63] bg-[#FFFBFB] hover:bg-[#F8ECEF] border border-[#EAD8DD] min-h-[36px] px-3 py-1 rounded-lg cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${isRegeneratingCards ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {isRegeneratingCards ? 'Menyiapkan Kartu...' : 'Buat Ulang Kartu'}
+                </span>
+              </button>
+            )}
+          </div>
         </div>
 
         <div
@@ -99,10 +124,10 @@ export function FlashcardsTab({ cards, lessonKey }: FlashcardsTabProps) {
           <AnimatePresence mode="wait">
             <motion.div
               key={`${currentCard.id}-${turnCounter}`}
-              initial={{ opacity: 0, x: 18 }}
+              initial={{ opacity: 0, x: 14 }}
               animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -18 }}
-              transition={{ duration: 0.52, ease: EASE_CALM }}
+              exit={{ opacity: 0, x: -14 }}
+              transition={{ duration: 0.48, ease: EASE_CALM }}
               className="perspective-1000"
             >
               <button
@@ -195,16 +220,34 @@ export function FlashcardsTab({ cards, lessonKey }: FlashcardsTabProps) {
           </h3>
           <p className="text-sm text-[#6E5B61] max-w-md mx-auto leading-relaxed">
             Kerja bagus. Kalau masih ada bagian yang terasa mengganjal, kamu
-            bisa mengulang dek kartu ini kapan saja atau lanjut ke latihan soal.
+            bisa mengulang dek kartu ini atau membuat ulang kartu baru yang segar.
           </p>
-          <button
-            type="button"
-            onClick={handleRestart}
-            className="btn-editorial w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#B85D74] hover:bg-[#A14D63] text-[#FDF7F8] text-sm font-medium min-h-[44px] px-5 py-2.5 rounded-lg cursor-pointer whitespace-nowrap"
-          >
-            <RotateCcw className="w-4 h-4" aria-hidden="true" />
-            <span>Ulangi Semua Kartu</span>
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={handleRestart}
+              className="btn-editorial w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#B85D74] hover:bg-[#A14D63] text-[#FDF7F8] text-sm font-medium min-h-[44px] px-5 py-2.5 rounded-lg cursor-pointer whitespace-nowrap"
+            >
+              <RotateCcw className="w-4 h-4" aria-hidden="true" />
+              <span>Ulangi Semua Kartu</span>
+            </button>
+            {onRegenerateCards && (
+              <button
+                type="button"
+                onClick={onRegenerateCards}
+                disabled={isRegeneratingCards}
+                className="btn-editorial w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#FFFBFB] hover:bg-[#FDF7F8] border border-[#EAD8DD] text-[#2E2327] text-sm font-medium min-h-[44px] px-5 py-2.5 rounded-lg cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                <RefreshCw
+                  className={`w-4 h-4 text-[#B85D74] ${isRegeneratingCards ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {isRegeneratingCards ? 'Menyiapkan Kartu Baru...' : 'Buat Ulang Kartu Baru'}
+                </span>
+              </button>
+            )}
+          </div>
         </motion.div>
       )}
     </div>

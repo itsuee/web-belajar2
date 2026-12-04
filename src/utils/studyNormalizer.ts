@@ -3,7 +3,12 @@ import type {
   LensSolution,
   LensStep,
   LessonSection,
+  MindmapBranch,
+  MindmapData,
+  MindmapSubNode,
   QuizQuestion,
+  StudyNoteItem,
+  StudyOverview,
   StudyPackage,
   StudyReferenceSource,
 } from '../types/study.ts';
@@ -275,6 +280,201 @@ export function normalizeQuizQuestions(
   return results;
 }
 
+export function normalizeStudyOverview(
+  rawOverview: unknown,
+  fallback: {
+    title: string;
+    introWarm: string;
+    sections: LessonSection[];
+    examKeyPoints: string[];
+  }
+): StudyOverview {
+  const obj =
+    rawOverview && typeof rawOverview === 'object'
+      ? (rawOverview as Record<string, unknown>)
+      : {};
+
+  const rawBigPicture = asTrimmedString(obj.bigPicture);
+  const rawGoals = Array.isArray(obj.learningGoals)
+    ? obj.learningGoals.map((g) => asTrimmedString(g)).filter(Boolean)
+    : [];
+  const rawPrerequisite = asTrimmedString(obj.prerequisiteHint);
+
+  const fallbackGoals =
+    fallback.sections.length > 0
+      ? fallback.sections
+          .slice(0, 4)
+          .map((s) =>
+            s.keyTakeaway
+              ? s.keyTakeaway
+              : `Memahami alur utama pada bagian ${s.heading.replace(/^\d+\.\s*/, '')}.`
+          )
+      : fallback.examKeyPoints.slice(0, 3);
+
+  return {
+    bigPicture:
+      rawBigPicture ||
+      `${fallback.introWarm} Secara menyeluruh, materi "${fallback.title}" menghubungkan konsep inti menjadi satu alur yang runtut dan siap dipraktikkan.`,
+    learningGoals:
+      rawGoals.length > 0
+        ? rawGoals.slice(0, 5)
+        : fallbackGoals.length > 0
+        ? fallbackGoals
+        : [`Menguasai konsep dasar dan penerapan utama dalam ${fallback.title}.`],
+    ...(rawPrerequisite ? { prerequisiteHint: rawPrerequisite } : {}),
+  };
+}
+
+export function normalizeStudyNotes(
+  rawNotes: unknown,
+  fallback: {
+    sections: LessonSection[];
+    examKeyPoints: string[];
+  }
+): StudyNoteItem[] {
+  const results: StudyNoteItem[] = [];
+  if (Array.isArray(rawNotes)) {
+    for (let i = 0; i < rawNotes.length; i += 1) {
+      const item = rawNotes[i];
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const content = asTrimmedString(obj.content);
+      if (!content) continue;
+      const highlight = asTrimmedString(obj.highlight);
+      results.push({
+        id: asTrimmedString(obj.id) || `note-${results.length + 1}`,
+        label: asTrimmedString(obj.label) || `Catatan Inti #${results.length + 1}`,
+        content,
+        ...(highlight ? { highlight } : {}),
+      });
+    }
+  }
+
+  if (results.length > 0) {
+    return results.slice(0, 6);
+  }
+
+  // Synthesize crisp structured notes from sections & examKeyPoints when omitted
+  return fallback.sections.slice(0, 4).map((sec, idx) => ({
+    id: `note-${idx + 1}`,
+    label: sec.heading.replace(/^\d+\.\s*/, ''),
+    content: sec.keyTakeaway || sec.paragraphs[0] || '',
+    ...(fallback.examKeyPoints[idx]
+      ? { highlight: fallback.examKeyPoints[idx] }
+      : {}),
+  }));
+}
+
+export function normalizeMindmap(
+  rawMindmap: unknown,
+  fallback: {
+    title: string;
+    introWarm: string;
+    sections: LessonSection[];
+  }
+): MindmapData {
+  const obj =
+    rawMindmap && typeof rawMindmap === 'object'
+      ? (rawMindmap as Record<string, unknown>)
+      : {};
+
+  const centerLabel =
+    asTrimmedString(obj.centerLabel) || fallback.title;
+  const centerSummary =
+    asTrimmedString(obj.centerSummary) || fallback.introWarm;
+
+  const branches: MindmapBranch[] = [];
+  if (Array.isArray(obj.branches)) {
+    for (let i = 0; i < obj.branches.length; i += 1) {
+      const rawB = obj.branches[i];
+      if (!rawB || typeof rawB !== 'object') continue;
+      const bObj = rawB as Record<string, unknown>;
+      const title = asTrimmedString(bObj.title);
+      if (!title) continue;
+
+      const rawSubs = Array.isArray(bObj.subNodes) ? bObj.subNodes : [];
+      const subNodes: MindmapSubNode[] = [];
+      for (let j = 0; j < rawSubs.length; j += 1) {
+        const sItem = rawSubs[j];
+        if (!sItem || typeof sItem !== 'object') continue;
+        const sObj = sItem as Record<string, unknown>;
+        const label = asTrimmedString(sObj.label);
+        if (!label) continue;
+        subNodes.push({
+          id: asTrimmedString(sObj.id) || `sub-${branches.length + 1}-${subNodes.length + 1}`,
+          label,
+          detail:
+            asTrimmedString(sObj.detail) ||
+            `Konsep bagian dari ${title}.`,
+        });
+      }
+
+      branches.push({
+        id: asTrimmedString(bObj.id) || `branch-${branches.length + 1}`,
+        title,
+        relationLabel: asTrimmedString(bObj.relationLabel) || 'cabang konsep',
+        summary:
+          asTrimmedString(bObj.summary) ||
+          `Pokok bahasan utama mengenai ${title}.`,
+        subNodes: subNodes.slice(0, 4),
+      });
+
+      if (branches.length >= 6) break;
+    }
+  }
+
+  if (branches.length > 0) {
+    return {
+      centerLabel,
+      centerSummary,
+      branches,
+    };
+  }
+
+  const synthBranches: MindmapBranch[] = fallback.sections
+    .slice(0, 6)
+    .map((sec, idx) => {
+      const cleanTitle = sec.heading.replace(/^\d+\.\s*/, '');
+      const subNodes: MindmapSubNode[] = [];
+      if (sec.keyTakeaway) {
+        subNodes.push({
+          id: `sub-${idx + 1}-1`,
+          label: 'Inti Konsep',
+          detail: sec.keyTakeaway,
+        });
+      }
+      if (sec.analogy) {
+        subNodes.push({
+          id: `sub-${idx + 1}-2`,
+          label: 'Analogi Cepat',
+          detail: sec.analogy,
+        });
+      }
+      if (subNodes.length === 0 && sec.paragraphs[0]) {
+        subNodes.push({
+          id: `sub-${idx + 1}-1`,
+          label: 'Penjelasan Ringkas',
+          detail: sec.paragraphs[0],
+        });
+      }
+
+      return {
+        id: `branch-${idx + 1}`,
+        title:
+          cleanTitle.length > 34 ? `${cleanTitle.slice(0, 31).trim()}...` : cleanTitle,
+        relationLabel: `bagian ${idx + 1}`,
+        summary: sec.keyTakeaway || sec.paragraphs[0] || cleanTitle,
+        subNodes,
+      };
+    });
+
+  return {
+    centerLabel,
+    centerSummary,
+    branches: synthBranches,
+  };
+}
+
 export function normalizeStudyPackage(
   raw: unknown,
   defaults: { topic?: string; focus?: string } = {}
@@ -301,6 +501,25 @@ export function normalizeStudyPackage(
   const introWarm =
     asTrimmedString(obj.introWarm) ||
     `Yuk kita pelajari ${title} pelan-pelan dengan bahasa yang santai dan gampang dicerna.`;
+  const examKeyPoints = normalizeExamKeyPoints(obj.examKeyPoints);
+
+  const overview = normalizeStudyOverview(obj.overview, {
+    title,
+    introWarm,
+    sections,
+    examKeyPoints,
+  });
+
+  const studyNotes = normalizeStudyNotes(obj.studyNotes, {
+    sections,
+    examKeyPoints,
+  });
+
+  const mindmap = normalizeMindmap(obj.mindmap, {
+    title,
+    introWarm,
+    sections,
+  });
 
   return {
     topic,
@@ -308,9 +527,12 @@ export function normalizeStudyPackage(
     title,
     subjectContext,
     introWarm,
+    overview,
+    studyNotes,
+    mindmap,
     references: normalizeReferenceSources(obj.references),
     sections,
-    examKeyPoints: normalizeExamKeyPoints(obj.examKeyPoints),
+    examKeyPoints,
     flashcards: normalizeFlashcards(obj.flashcards),
     quiz: normalizeQuizQuestions(obj.quiz, 25, { allowShort: true }),
   };

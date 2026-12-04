@@ -54,6 +54,10 @@ function isSupabaseStarterTemplate(parsed: unknown): boolean {
     'simplifiedExplanation' in record ||
     'supportiveFeedback' in record ||
     'clearerLogic' in record ||
+    'reply' in record ||
+    'flashcards' in record ||
+    'quiz' in record ||
+    'videoId' in record ||
     'error' in record;
   return (
     !hasStudyPayload &&
