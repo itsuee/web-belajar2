@@ -96,7 +96,7 @@ export function OnboardingCard({
                 setName(e.target.value);
                 if (nameError) setNameError(null);
               }}
-              placeholder="Misal: Elltanza"
+              placeholder="Tulis disini sayangku..."
               className={`w-full bg-[#FFFBFB] border rounded-lg px-4 py-3 text-[15px] text-[#2E2327] placeholder:text-[#6E5B61]/65 focus:border-[#B85D74] transition-colors duration-300 ${
                 nameError ? 'border-[#C97A7E]' : 'border-[#EAD8DD]'
               }`}
