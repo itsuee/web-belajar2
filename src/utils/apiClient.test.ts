@@ -102,3 +102,79 @@ test('postStudyApi falls back to /api/study/* when Supabase Edge Function return
     globalThis.fetch = originalFetch;
   }
 });
+
+test('postStudyApi falls back to /api/study/* when Supabase returns default Hello starter template', async () => {
+  const originalFetch = globalThis.fetch;
+  const calledUrls: string[] = [];
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    calledUrls.push(url);
+    if (url.includes('supabase.co')) {
+      return new Response(JSON.stringify({ message: 'Hello undefined!' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify({ title: 'Biologi Campbell Bab Sel', sections: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    const result = await postStudyApi<{ title: string }>(
+      '/api/study/generate',
+      { topic: 'Biologi Campbell Bab Sel' },
+      {
+        supabaseUrl: 'https://demo-project.supabase.co',
+        supabasePublishableKey: 'sb_publishable_demo_key',
+      }
+    );
+    assert.equal(result.title, 'Biologi Campbell Bab Sel');
+    assert.deepEqual(calledUrls, [
+      'https://demo-project.supabase.co/functions/v1/study-api/generate',
+      '/api/study/generate',
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('postStudyApi falls back to /api/study/* when Supabase returns 401 Invalid JWT or key mismatch', async () => {
+  const originalFetch = globalThis.fetch;
+  const calledUrls: string[] = [];
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    calledUrls.push(url);
+    if (url.includes('supabase.co')) {
+      return new Response(JSON.stringify({ code: 401, message: 'Invalid JWT' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify({ title: 'Pengantar Akuntansi', sections: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    const result = await postStudyApi<{ title: string }>(
+      '/api/study/generate',
+      { topic: 'Pengantar Akuntansi' },
+      {
+        supabaseUrl: 'https://demo-project.supabase.co',
+        supabasePublishableKey: 'sb_publishable_demo_key',
+      }
+    );
+    assert.equal(result.title, 'Pengantar Akuntansi');
+    assert.deepEqual(calledUrls, [
+      'https://demo-project.supabase.co/functions/v1/study-api/generate',
+      '/api/study/generate',
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

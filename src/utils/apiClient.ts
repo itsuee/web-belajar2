@@ -44,6 +44,24 @@ export function resolveSupabaseEdgeEndpoint(
   };
 }
 
+function isSupabaseStarterTemplate(parsed: unknown): boolean {
+  if (!parsed || typeof parsed !== 'object') return false;
+  const record = parsed as Record<string, unknown>;
+  const hasStudyPayload =
+    'title' in record ||
+    'finalAnswer' in record ||
+    'analogyText' in record ||
+    'simplifiedExplanation' in record ||
+    'supportiveFeedback' in record ||
+    'clearerLogic' in record ||
+    'error' in record;
+  return (
+    !hasStudyPayload &&
+    typeof record.message === 'string' &&
+    record.message.startsWith('Hello ')
+  );
+}
+
 async function parseApiResponse<T>(res: Response): Promise<T> {
   const rawText = await res.text();
   let parsed: (T & { error?: string }) | null = null;
@@ -94,13 +112,56 @@ export async function postStudyApi<T>(
         body: JSON.stringify(payload),
       });
 
-      // If Edge Function is not yet deployed on Supabase (404 NOT_FOUND),
-      // transparently fall back to the same-origin /api/study/* backend.
-      if (supabaseRes.status !== 404) {
-        return await parseApiResponse<T>(supabaseRes);
+      const rawText = await supabaseRes.text();
+      let parsed: (T & { error?: string }) | null = null;
+      if (rawText) {
+        try {
+          parsed = JSON.parse(rawText) as T & { error?: string };
+        } catch {
+          parsed = null;
+        }
+      }
+
+      const shouldFallbackToSameOrigin =
+        supabaseRes.status === 404 ||
+        supabaseRes.status === 401 ||
+        supabaseRes.status === 403 ||
+        isSupabaseStarterTemplate(parsed) ||
+        (!supabaseRes.ok && !parsed?.error);
+
+      if (!shouldFallbackToSameOrigin) {
+        if (!supabaseRes.ok) {
+          if (parsed?.error) {
+            throw new Error(parsed.error);
+          }
+          if (
+            supabaseRes.status === 502 ||
+            supabaseRes.status === 503 ||
+            supabaseRes.status === 504
+          ) {
+            throw new Error(
+              'Server AI sedang sibuk atau masih bersiap sebentar. Tunggu beberapa detik lalu klik "Coba Lagi" ya.'
+            );
+          }
+          throw new Error(
+            'Maaf, server belum merespons dalam format yang diharapkan. Coba ulangi sebentar lagi ya.'
+          );
+        }
+        if (parsed) {
+          return parsed;
+        }
       }
     } catch (err) {
-      if (err instanceof Error && !err.message.includes('Failed to fetch')) {
+      // Only rethrow intentional server-side study error messages;
+      // network/CORS/gateway errors fall back to same-origin /api/study/*.
+      if (
+        err instanceof Error &&
+        !err.message.includes('fetch') &&
+        !err.message.includes('Fetch') &&
+        !err.message.includes('NetworkError') &&
+        !err.message.includes('Load failed') &&
+        !(err instanceof TypeError)
+      ) {
         throw err;
       }
     }

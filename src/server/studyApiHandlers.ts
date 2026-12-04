@@ -293,8 +293,8 @@ async function generateContentResilient(
       });
     },
     {
-      attemptTimeoutMs: isVercel ? 22_000 : 32_000,
-      totalBudgetMs: isVercel ? 50_000 : 85_000,
+      attemptTimeoutMs: 16_000,
+      totalBudgetMs: isVercel ? 50_000 : 52_000,
       requireMultimodalFile: params.requireMultimodalFile,
       onSwitch: (failedModel, kind) => {
         persistCooldownState(modelCooldownUntil);
