@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { postStudyApi, resolveSupabaseEdgeEndpoint } from './apiClient';
+
+test('postStudyApi handles HTML error pages gracefully without JSON syntax crash', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response('<!doctype html><html><body>Warmup</body></html>', {
+      status: 503,
+      headers: { 'Content-Type': 'text/html' },
+    })) as typeof fetch;
+
+  try {
+    await assert.rejects(
+      () => postStudyApi('/api/study/generate', { topic: 'Nilai Pancasila' }, {}),
+      (err: Error) => {
+        assert.ok(!err.message.includes('Unexpected token'));
+        assert.ok(err.message.includes('Server AI sedang sibuk'));
+        return true;
+      }
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('postStudyApi extracts Indonesian server error JSON message cleanly', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        error: 'Server AI lagi ramai sebentar karena banyak yang akses.',
+      }),
+      {
+        status: 500,
+        headers: { 'Content-Type': 'application/json' },
+      }
+    )) as typeof fetch;
+
+  try {
+    await assert.rejects(
+      () => postStudyApi('/api/study/generate', { topic: 'Nilai Pancasila' }, {}),
+      (err: Error) => {
+        assert.equal(
+          err.message,
+          'Server AI lagi ramai sebentar karena banyak yang akses.'
+        );
+        return true;
+      }
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('resolveSupabaseEdgeEndpoint maps /api/study routes to Supabase Edge Function', () => {
+  const endpoint = resolveSupabaseEdgeEndpoint('/api/study/generate', {
+    supabaseUrl: 'https://demo-project.supabase.co/',
+    supabasePublishableKey: 'sb_publishable_demo_key',
+  });
+
+  assert.ok(endpoint);
+  assert.equal(endpoint.url, 'https://demo-project.supabase.co/functions/v1/study-api/generate');
+  assert.equal(endpoint.headers.apikey, 'sb_publishable_demo_key');
+  assert.equal(endpoint.headers.Authorization, 'Bearer sb_publishable_demo_key');
+});
+
+test('postStudyApi falls back to /api/study/* when Supabase Edge Function returns 404', async () => {
+  const originalFetch = globalThis.fetch;
+  const calledUrls: string[] = [];
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    calledUrls.push(url);
+    if (url.includes('supabase.co')) {
+      return new Response(JSON.stringify({ code: 'NOT_FOUND', message: 'Function not found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify({ title: 'Kalimat Paragraf', sections: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    const result = await postStudyApi<{ title: string }>(
+      '/api/study/generate',
+      { topic: 'Kalimat Paragraf' },
+      {
+        supabaseUrl: 'https://demo-project.supabase.co',
+        supabasePublishableKey: 'sb_publishable_demo_key',
+      }
+    );
+    assert.equal(result.title, 'Kalimat Paragraf');
+    assert.deepEqual(calledUrls, [
+      'https://demo-project.supabase.co/functions/v1/study-api/generate',
+      '/api/study/generate',
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
