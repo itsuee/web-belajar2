@@ -2,11 +2,66 @@ import type {
   FlashcardDeckState,
   FlashcardItem,
   PomodoroPhase,
+  QuizQuestion,
   UserStudyProfile,
 } from '../types/study';
 
 export const FOCUS_DURATION_SECONDS = 25 * 60;
 export const REST_DURATION_SECONDS = 5 * 60;
+
+export interface QuizScoreSummary {
+  totalQuestions: number;
+  answeredCount: number;
+  correctCount: number;
+  wrongCount: number;
+  scoreOutOf100: number;
+  isComplete: boolean;
+  isPerfect: boolean;
+}
+
+export function calculateQuizScore(params: {
+  questions: QuizQuestion[];
+  mcqSelections: Record<string, number>;
+  shortUnderstandingMap?: Record<string, boolean>;
+}): QuizScoreSummary {
+  const { questions, mcqSelections, shortUnderstandingMap = {} } = params;
+  const totalQuestions = questions.length;
+  let answeredCount = 0;
+  let correctCount = 0;
+
+  for (const q of questions) {
+    if (q.type === 'mcq') {
+      const selected = mcqSelections[q.id];
+      if (selected !== undefined) {
+        answeredCount += 1;
+        if (selected === q.correctIndex) {
+          correctCount += 1;
+        }
+      }
+    } else if (q.id in shortUnderstandingMap) {
+      answeredCount += 1;
+      if (shortUnderstandingMap[q.id]) {
+        correctCount += 1;
+      }
+    }
+  }
+
+  const wrongCount = Math.max(0, answeredCount - correctCount);
+  const scoreOutOf100 =
+    totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
+  const isComplete = totalQuestions > 0 && answeredCount === totalQuestions;
+  const isPerfect = isComplete && correctCount === totalQuestions && scoreOutOf100 === 100;
+
+  return {
+    totalQuestions,
+    answeredCount,
+    correctCount,
+    wrongCount,
+    scoreOutOf100,
+    isComplete,
+    isPerfect,
+  };
+}
 
 export const DEFAULT_ENCOURAGEMENT_NOTE = `Sayang, jangan terlalu keras sama diri sendiri ya. Kamu sudah berusaha sejauh ini, dan itu saja sudah hebat banget.
 

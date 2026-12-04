@@ -68,8 +68,8 @@ export const PEDAGOGY_SYSTEM_INSTRUCTION = `Kamu adalah teman belajar yang cerda
 ATURAN BAHASA & PEDAGOGI (WAJIB DITAATI):
 1. Gunakan Bahasa Indonesia sehari-hari yang natural, mengalir, ramah, dan mudah dipahami. Hindari kalimat kaku ala terjemahan mesin atau jargon akademik yang berbelit-belit.
 2. Setiap kali harus menyebut istilah teknis (misalnya "fosfolipid bilayer", "asetil-KoA", "wanprestasi", atau "jurnal penyesuaian"), langsung jelaskan artinya dengan bahasa sederhana atau berikan analogi sehari-hari ("Ibaratnya seperti...").
-3. Pengetahuan Referensi Buku Teks Universal: Tarik pengetahuan yang akurat dan terstruktur dari buku teks standar dan referensi akademik mapan sesuai judul buku, bab, atau topik yang diminta (misalnya Biologi Campbell, Akuntansi Kieso/Weygandt, Hukum Perdata Subekti, Ekonomi Mankiw, Psikologi Wade & Tavris, Fisika Halliday-Resnick, dll.), lalu uraikan menjadi pelajaran yang gampang dicerna.
-4. Jika pengguna melampirkan catatan pribadi atau file materi, gabungkan dan sederhanakan catatan tersebut bersama konteks buku referensi yang akurat.
+3. Pengetahuan Lintas Sumber yang Akurat & Kaya: Tarik dan padukan pengetahuan yang kuat dari BERBAGAI JENIS SUMBER belajar—mulai dari buku teks standar (misalnya Biologi Campbell, Fisika Halliday-Resnick, Akuntansi Kieso, Ekonomi Mankiw, Hukum Perdata Subekti), jurnal ilmiah peer-reviewed (seperti Nature, Science, Lancet, Jurnal Riset Indonesia), majalah sains/edukasi populer (seperti Scientific American, National Geographic, Majalah Tempo/Kompas Edukasi), hingga modul ajar universitas—lalu uraikan panjang dan mendalam dengan bahasa yang tetap santai dan gampang dicerna.
+4. Jika pengguna melampirkan catatan pribadi atau file materi, gabungkan dan perkaya catatan tersebut bersama wawasan lintas buku, jurnal, dan majalah yang akurat.
 5. Nada bicaramu harus selalu menenangkan, menyemangati, dan tidak pernah menggurui atau meremehkan.
 6. Jangan pernah menambahkan ikon emoji robot, bintang/kilau berlebihan, atau format markdown rumit (seperti heading # atau tabel markdown) di dalam field JSON polos—tulis teks yang bersih dan enak dibaca. Khusus untuk rumus matematika, fisika, atau kimia (pecahan, pangkat, akar, reaksi), boleh gunakan notasi LaTeX singkat dengan pembatas '$...$' atau '$$...$$' agar tampil rapi.`;
 
@@ -293,8 +293,8 @@ async function generateContentResilient(
       });
     },
     {
-      attemptTimeoutMs: 16_000,
-      totalBudgetMs: isVercel ? 50_000 : 52_000,
+      attemptTimeoutMs: 24_000,
+      totalBudgetMs: isVercel ? 52_000 : 56_000,
       requireMultimodalFile: params.requireMultimodalFile,
       onSwitch: (failedModel, kind) => {
         persistCooldownState(modelCooldownUntil);
@@ -321,7 +321,137 @@ function safeParseJson<T>(rawText: string | undefined, fallbackError: string): T
   return JSON.parse(cleaned) as T;
 }
 
-const studyPackageSchema = {
+export interface NormalizedReferenceSource {
+  id: string;
+  sourceType: string;
+  title: string;
+  authorOrPublisher: string;
+  insight: string;
+}
+
+export interface NormalizedFlashcard {
+  id: string;
+  front: string;
+  back: string;
+  hint?: string;
+}
+
+export interface NormalizedMcqQuestion {
+  id: string;
+  type: 'mcq';
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+export function normalizeReferenceSources(
+  rawRefs: unknown
+): NormalizedReferenceSource[] {
+  if (!Array.isArray(rawRefs)) return [];
+  const results: NormalizedReferenceSource[] = [];
+  for (let i = 0; i < rawRefs.length; i += 1) {
+    const item = rawRefs[i];
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const title = String(obj.title ?? '').trim();
+    const insight = String(obj.insight ?? '').trim();
+    if (!title || !insight) continue;
+    const sourceTypeRaw = String(obj.sourceType ?? 'Buku').trim();
+    const sourceType =
+      sourceTypeRaw === 'Buku' ||
+      sourceTypeRaw === 'Jurnal' ||
+      sourceTypeRaw === 'Majalah' ||
+      sourceTypeRaw === 'Referensi Lain'
+        ? sourceTypeRaw
+        : sourceTypeRaw || 'Referensi Lain';
+    results.push({
+      id: String(obj.id ?? `ref-${i + 1}`).trim() || `ref-${i + 1}`,
+      sourceType,
+      title,
+      authorOrPublisher: String(obj.authorOrPublisher ?? 'Sumber Akademik').trim(),
+      insight,
+    });
+  }
+  return results;
+}
+
+export function normalizeFlashcards(rawCards: unknown): NormalizedFlashcard[] {
+  if (!Array.isArray(rawCards)) return [];
+  const results: NormalizedFlashcard[] = [];
+  for (let i = 0; i < rawCards.length; i += 1) {
+    const item = rawCards[i];
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const front = String(obj.front ?? '').trim();
+    const back = String(obj.back ?? '').trim();
+    if (!front || !back) continue;
+    const hint = typeof obj.hint === 'string' && obj.hint.trim() ? obj.hint.trim() : undefined;
+    results.push({
+      id: String(obj.id ?? `fc-${i + 1}`).trim() || `fc-${i + 1}`,
+      front,
+      back,
+      ...(hint ? { hint } : {}),
+    });
+  }
+  return results;
+}
+
+export function normalizeQuizQuestions(
+  rawQuiz: unknown,
+  targetCount = 25
+): NormalizedMcqQuestion[] {
+  if (!Array.isArray(rawQuiz)) return [];
+  const results: NormalizedMcqQuestion[] = [];
+  const seenQuestions = new Set<string>();
+
+  for (let i = 0; i < rawQuiz.length; i += 1) {
+    const item = rawQuiz[i];
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const question = String(obj.question ?? '').trim();
+    if (!question) continue;
+    const dedupKey = question.toLowerCase().replace(/\s+/g, ' ');
+    if (seenQuestions.has(dedupKey)) continue;
+
+    const rawOptions = Array.isArray(obj.options)
+      ? obj.options.map((opt) => String(opt ?? '').trim()).filter(Boolean)
+      : [];
+
+    if (rawOptions.length < 2) continue;
+    while (rawOptions.length < 4) {
+      rawOptions.push(`Pilihan alternatif ${rawOptions.length + 1}`);
+    }
+    const options = rawOptions.slice(0, 4);
+
+    const parsedIdx =
+      typeof obj.correctIndex === 'number'
+        ? Math.round(obj.correctIndex)
+        : Number.parseInt(String(obj.correctIndex ?? '0'), 10);
+    const correctIndex =
+      Number.isFinite(parsedIdx) && parsedIdx >= 0 && parsedIdx <= 3 ? parsedIdx : 0;
+
+    const explanation =
+      String(obj.explanation ?? '').trim() ||
+      `Jawaban yang paling tepat adalah opsi ${String.fromCharCode(65 + correctIndex)} karena paling sesuai dengan konsep inti materi ini.`;
+
+    seenQuestions.add(dedupKey);
+    results.push({
+      id: `q-${results.length + 1}`,
+      type: 'mcq',
+      question,
+      options,
+      correctIndex,
+      explanation,
+    });
+
+    if (results.length >= targetCount) break;
+  }
+
+  return results;
+}
+
+const lessonAndFlashcardsSchema = {
   type: Type.OBJECT,
   properties: {
     title: {
@@ -331,16 +461,46 @@ const studyPackageSchema = {
     subjectContext: {
       type: Type.STRING,
       description:
-        'Konteks singkat bidang ilmu & referensi buku standar, dipisah titik tengah, misal: "Biologi Sel · Referensi Campbell Biology".',
+        'Konteks ringkas bidang ilmu & paduan lintas sumber, dipisah titik tengah, misal: "Biologi Sel · Buku Teks, Jurnal Ilmiah, & Majalah Sains".',
     },
     introWarm: {
       type: Type.STRING,
       description:
-        'Paragraf pembuka 1-2 kalimat yang ramah dan menenangkan untuk memulai topik.',
+        'Paragraf pembuka 2-3 kalimat yang ramah dan menenangkan untuk memulai topik.',
+    },
+    references: {
+      type: Type.ARRAY,
+      description:
+        '3 sampai 5 rujukan lintas jenis sumber (wajib mencakup campuran Buku, Jurnal, Majalah, atau Referensi Lain) yang dipakai menyusun materi.',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          id: { type: Type.STRING },
+          sourceType: {
+            type: Type.STRING,
+            description: 'Pilih salah satu: "Buku", "Jurnal", "Majalah", atau "Referensi Lain".',
+          },
+          title: {
+            type: Type.STRING,
+            description: 'Judul buku, artikel jurnal, atau liputan majalah yang relevan.',
+          },
+          authorOrPublisher: {
+            type: Type.STRING,
+            description: 'Nama penulis, jurnal, atau penerbit sumber tersebut.',
+          },
+          insight: {
+            type: Type.STRING,
+            description:
+              '1-2 kalimat bahasa sederhana tentang sudut pandang atau temuan penting yang diambil dari sumber ini.',
+          },
+        },
+        required: ['id', 'sourceType', 'title', 'authorOrPublisher', 'insight'],
+      },
     },
     sections: {
       type: Type.ARRAY,
-      description: '3 sampai 4 bagian pembahasan terstruktur dari konsep dasar ke inti materi.',
+      description:
+        '5 sampai 6 bagian pembahasan yang LEBIH PANJANG, mendalam, runtut dari dasar ke penerapan, dan mudah dipahami.',
       items: {
         type: Type.OBJECT,
         properties: {
@@ -352,7 +512,8 @@ const studyPackageSchema = {
           paragraphs: {
             type: Type.ARRAY,
             items: { type: Type.STRING },
-            description: '2 sampai 3 paragraf pendek yang mudah dibaca.',
+            description:
+              '3 sampai 4 paragraf utuh dan kaya penjelasan (masing-masing 3-5 kalimat mengalir) dalam Bahasa Indonesia sehari-hari yang gampang dicerna.',
           },
           analogy: {
             type: Type.STRING,
@@ -361,20 +522,21 @@ const studyPackageSchema = {
           },
           keyTakeaway: {
             type: Type.STRING,
-            description: 'Intisari 1 kalimat yang paling penting diingat dari bagian ini.',
+            description: 'Intisari 1-2 kalimat yang paling penting diingat dari bagian ini.',
           },
         },
-        required: ['id', 'heading', 'paragraphs', 'analogy'],
+        required: ['id', 'heading', 'paragraphs', 'analogy', 'keyTakeaway'],
       },
     },
     examKeyPoints: {
       type: Type.ARRAY,
       items: { type: Type.STRING },
-      description: '4 sampai 5 poin penting yang paling sering keluar di ujian.',
+      description: '5 sampai 6 poin penting yang paling sering keluar di ujian.',
     },
     flashcards: {
       type: Type.ARRAY,
-      description: '6 kartu hafalan aktif (tanya-jawab singkat dan jelas dalam Bahasa Indonesia).',
+      description:
+        'WAJIB 12 sampai 15 kartu hafalan aktif (tanya-jawab singkat, padat, dan jelas dalam Bahasa Indonesia).',
       items: {
         type: Type.OBJECT,
         properties: {
@@ -386,51 +548,54 @@ const studyPackageSchema = {
         required: ['id', 'front', 'back'],
       },
     },
+  },
+  required: [
+    'title',
+    'subjectContext',
+    'introWarm',
+    'references',
+    'sections',
+    'examKeyPoints',
+    'flashcards',
+  ],
+};
+
+const quizSetSchema = {
+  type: Type.OBJECT,
+  properties: {
     quiz: {
       type: Type.ARRAY,
       description:
-        '6 soal latihan ujian realistis: 4 atau 5 soal pilihan ganda (type: "mcq") dan 1 atau 2 soal konsep singkat (type: "short").',
+        'WAJIB TEPAT 25 soal latihan pilihan ganda (type: "mcq") yang bervariasi dari pemahaman dasar, alur logika, studi kasus/penerapan, hingga analisis.',
       items: {
         type: Type.OBJECT,
         properties: {
           id: { type: Type.STRING },
           type: {
             type: Type.STRING,
-            description: 'Harus tepat "mcq" atau "short".',
+            description: 'Harus selalu bernilai "mcq".',
           },
           question: { type: Type.STRING },
           options: {
             type: Type.ARRAY,
             items: { type: Type.STRING },
-            description: 'Untuk type "mcq", isi 4 pilihan jawaban. Untuk type "short", kosongkan atau array kosong.',
+            description: 'Isi TEPAT 4 pilihan jawaban yang masuk akal dan jelas.',
           },
           correctIndex: {
             type: Type.INTEGER,
-            description: 'Untuk type "mcq", indeks jawaban benar (0 sampai 3).',
-          },
-          sampleAnswer: {
-            type: Type.STRING,
-            description: 'Untuk type "short", contoh jawaban ideal yang ringkas.',
+            description: 'Indeks jawaban benar (0, 1, 2, atau 3).',
           },
           explanation: {
             type: Type.STRING,
             description:
-              'Penjelasan hangat dan suportif dalam Bahasa Indonesia sederhana tentang alasan jawabannya. Jangan diawali kata "Benar" atau "Tepat" karena penjelasan ini muncul baik saat pengguna menjawab benar maupun salah.',
+              'Penjelasan hangat dan suportif dalam Bahasa Indonesia sederhana tentang alasan jawabannya. Jangan diawali kata "Benar" atau "Tepat".',
           },
         },
-        required: ['id', 'type', 'question', 'explanation'],
+        required: ['id', 'type', 'question', 'options', 'correctIndex', 'explanation'],
       },
     },
   },
-  required: [
-    'title',
-    'subjectContext',
-    'introWarm',
-    'sections',
-    'examKeyPoints',
-    'flashcards',
-    'quiz',
-  ],
+  required: ['quiz'],
 };
 
 const lensSolutionSchema = {
@@ -547,49 +712,113 @@ export async function handleStudyGenerate(
 
     const ai = getGeminiClient();
 
-    const promptLines = [
-      `Tolong buatkan paket belajar lengkap dalam Bahasa Indonesia yang santai, jelas, dan akurat berdasarkan buku teks/referensi akademik standar.`,
+    const baseContextLines = [
       cleanTopic ? `Topik / Judul Buku / Bab: "${cleanTopic}"` : 'Topik: Berdasarkan catatan terlampir',
       cleanFocus ? `Fokus Pembahasan Khusus: "${cleanFocus}"` : '',
       cleanNotes
-        ? `\nCatatan Pribadi Pengguna (gabungkan dan sederhanakan bersama pengetahuan buku referensi):\n"""\n${cleanNotes.slice(0, 18000)}\n"""`
+        ? `\nCatatan Pribadi Pengguna (gabungkan dan perkaya bersama pengetahuan buku, jurnal, dan majalah):\n"""\n${cleanNotes.slice(0, 18000)}\n"""`
         : '',
       fileName ? `\nFile lampiran disertakan: ${fileName}` : '',
-      `\nPastikan setiap bagian (Materi & Ringkasan, Kartu Hafalan, dan Latihan Soal) saling melengkapi untuk persiapan ujian. Buat 3-4 bagian materi, 4-5 poin penting ujian, 6 kartu hafalan, serta 6 soal latihan (4-5 pilihan ganda "mcq" dengan tepat 4 opsi dan 1-2 soal uraian konsep singkat "short").`,
-    ]
-      .filter(Boolean)
-      .join('\n');
+    ].filter(Boolean);
 
-    const parts: Array<
+    const lessonPromptLines = [
+      'Tolong buatkan materi belajar yang PANJANG, MENDALAM, namun TETAP HANGAT dan SANGAT MUDAH DIMENGERTI dalam Bahasa Indonesia sehari-hari.',
+      ...baseContextLines,
+      '\nKETENTUAN WAJIB:',
+      '1. Sintesis Lintas Sumber ("references"): Cantumkan 3 sampai 5 rujukan nyata dan relevan yang mencakup campuran Buku Teks, Jurnal Ilmiah, dan Majalah Sains/Edukasi (atau Referensi Lain) beserta inti wawasan dari tiap sumber tersebut.',
+      '2. Materi Panjang & Mengalir ("sections"): Buat 5 sampai 6 bagian pembahasan terstruktur dari dasar ke penerapan & miskonsepsi umum. Tiap bagian wajib punya 3-4 paragraf yang cukup panjang dan bernas (jangan pelit penjelasan), sertakan analogi sehari-hari, dan poin intisari.',
+      '3. Poin Penting Ujian ("examKeyPoints"): Buat 5 sampai 6 poin kunci yang paling sering diujikan.',
+      '4. Kartu Hafalan ("flashcards"): WAJIB buat antara 12 sampai 15 kartu hafalan aktif (minimal 10-15 kartu) dengan tanya-jawab ringkas serta hint.',
+    ].join('\n');
+
+    const quizPromptLines = [
+      'Tolong buatkan SET LATIHAN SOAL LENGKAP berisi TEPAT 25 SOAL pilihan ganda ("mcq") dalam Bahasa Indonesia yang santai, jelas, dan berkualitas untuk persiapan ujian.',
+      ...baseContextLines,
+      '\nKETENTUAN WAJIB:',
+      '1. Jumlah soal di array "quiz" HARUS TEPAT 25 butir (id: "q-1" sampai "q-25").',
+      '2. Semua soal bertipe "mcq" dengan TEPAT 4 pilihan jawaban di "options" dan "correctIndex" bernilai 0, 1, 2, atau 3.',
+      '3. Sebar tingkat kesulitan secara seimbang: ~8 soal pemahaman konsep dasar, ~9 soal penalaran/alur logika & contoh penerapan, ~8 soal studi kasus/hitungan/analisis jebakan ujian.',
+      '4. Tulis "explanation" yang hangat dan mudah dicerna di pikiran pada setiap nomor tanpa diawali kata "Benar" atau "Tepat".',
+    ].join('\n');
+
+    const attachmentParts: Array<
       { text: string } | { inlineData: { mimeType: string; data: string } }
     > = [];
 
     if (fileBase64 && fileMimeType) {
-      parts.push({
+      attachmentParts.push({
         inlineData: {
           mimeType: fileMimeType,
           data: fileBase64,
         },
       });
     }
-    parts.push({ text: promptLines });
 
     const hasMultimodalFile = Boolean(fileBase64 && fileMimeType);
 
-    const response = await generateContentResilient(ai, {
-      contents: { parts },
-      systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
-      responseSchema: studyPackageSchema,
-      requireMultimodalFile: hasMultimodalFile,
-    });
+    const [lessonResponse, quizResponse] = await Promise.all([
+      generateContentResilient(ai, {
+        contents: { parts: [...attachmentParts, { text: lessonPromptLines }] },
+        systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+        responseSchema: lessonAndFlashcardsSchema,
+        requireMultimodalFile: hasMultimodalFile,
+      }),
+      generateContentResilient(ai, {
+        contents: { parts: [...attachmentParts, { text: quizPromptLines }] },
+        systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+        responseSchema: quizSetSchema,
+        requireMultimodalFile: hasMultimodalFile,
+      }),
+    ]);
 
-    const generated = safeParseJson<Record<string, unknown>>(
-      response.text,
+    const lessonGenerated = safeParseJson<Record<string, unknown>>(
+      lessonResponse.text,
       'Respons materi kosong.'
     );
+    const quizGenerated = safeParseJson<{ quiz?: unknown[] }>(
+      quizResponse.text,
+      'Respons latihan soal kosong.'
+    );
+
+    const references = normalizeReferenceSources(lessonGenerated.references);
+    const flashcards = normalizeFlashcards(lessonGenerated.flashcards);
+    let quiz = normalizeQuizQuestions(quizGenerated.quiz, 25);
+
+    if (quiz.length > 0 && quiz.length < 25) {
+      const missingCount = 25 - quiz.length;
+      const existingStems = quiz
+        .map((q, idx) => `${idx + 1}. ${q.question.slice(0, 90)}`)
+        .join('\n');
+      const topUpPrompt = [
+        `Tolong buatkan TEPAT ${missingCount} soal pilihan ganda ("mcq") TAMBAHAN yang BERBEDA untuk melengkapi latihan soal berikut agar total genap 25 soal.`,
+        ...baseContextLines,
+        `\nSoal yang sudah ada (jangan diulang):\n${existingStems}`,
+      ].join('\n');
+
+      try {
+        const topUpResponse = await generateContentResilient(ai, {
+          contents: { parts: [{ text: topUpPrompt }] },
+          systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+          responseSchema: quizSetSchema,
+        });
+        const topUpParsed = safeParseJson<{ quiz?: unknown[] }>(
+          topUpResponse.text,
+          'Respons soal tambahan kosong.'
+        );
+        quiz = normalizeQuizQuestions(
+          [...quiz, ...(Array.isArray(topUpParsed.quiz) ? topUpParsed.quiz : [])],
+          25
+        );
+      } catch {
+        // Keep the initial normalized questions if top-up fails
+      }
+    }
 
     sendJson(res, 200, {
-      ...generated,
+      ...lessonGenerated,
+      references,
+      flashcards,
+      quiz,
       topic: cleanTopic || fileName || 'Catatan Belajar',
       focus: cleanFocus || undefined,
     });

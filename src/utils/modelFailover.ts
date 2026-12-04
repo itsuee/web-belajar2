@@ -111,6 +111,9 @@ export function computeCooldownMs(
     return Math.min(Math.max(parsedDelay ?? 45_000, 30_000), 120_000);
   }
   if (kind === 'server_busy') {
+    if (isTimeoutError(err)) {
+      return Math.max(baseCooldownMs * 9, 180_000);
+    }
     return baseCooldownMs;
   }
   return baseCooldownMs;
@@ -215,9 +218,21 @@ export async function executeWithModelFailover<T>(
   let preferredQuotaError: unknown;
   const busyRetryCandidates: ModelCandidate[] = [];
 
-  for (const candidate of ordered) {
-    if (nowFn() - startMs >= totalBudgetMs && (preferredBusyError || preferredQuotaError)) {
+  for (let i = 0; i < ordered.length; i += 1) {
+    const candidate = ordered[i];
+    const now = nowFn();
+    if (now - startMs >= totalBudgetMs && (preferredBusyError || preferredQuotaError)) {
       break;
+    }
+
+    const activeCooldown = cooldownUntil[candidate.id] ?? 0;
+    if (activeCooldown > now) {
+      const hasHealthyRemaining = ordered
+        .slice(i + 1)
+        .some((other) => (cooldownUntil[other.id] ?? 0) <= now);
+      if (hasHealthyRemaining) {
+        continue;
+      }
     }
 
     try {

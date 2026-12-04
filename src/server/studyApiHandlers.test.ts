@@ -7,6 +7,9 @@ import {
   handleHealth,
   handleStudyGenerate,
   handleStudyLens,
+  normalizeFlashcards,
+  normalizeQuizQuestions,
+  normalizeReferenceSources,
   readJsonBody,
 } from './studyApiHandlers';
 
@@ -118,4 +121,41 @@ test('formatApiError returns clear Indonesian message when GEMINI_API_KEY is mis
   );
   assert.equal(formatted.status, 500);
   assert.equal(formatted.code, 'MISSING_API_KEY');
+});
+
+test('normalizeReferenceSources and normalizeFlashcards clean valid multi-source entries', () => {
+  const refs = normalizeReferenceSources([
+    { sourceType: 'Buku', title: 'Campbell', authorOrPublisher: 'Pearson', insight: 'Konsep dasar.' },
+    { sourceType: 'Jurnal', title: 'Nature', authorOrPublisher: 'Nature Portfolio', insight: 'Temuan baru.' },
+    { sourceType: 'Majalah', title: '', insight: 'Kosong judulnya.' },
+  ]);
+  assert.equal(refs.length, 2);
+  assert.equal(refs[0].sourceType, 'Buku');
+  assert.equal(refs[1].id, 'ref-2');
+
+  const cards = normalizeFlashcards([
+    { front: 'Pertanyaan 1', back: 'Jawaban 1', hint: 'Petunjuk 1' },
+    { front: '', back: 'Tidak valid' },
+  ]);
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].hint, 'Petunjuk 1');
+});
+
+test('normalizeQuizQuestions deduplicates, clamps correctIndex, enforces 4 options, and caps at 25', () => {
+  const raw = Array.from({ length: 28 }, (_, i) => ({
+    id: `raw-${i}`,
+    type: 'mcq',
+    question: `Pertanyaan ke-${i + 1}?`,
+    options: ['Opsi A', 'Opsi B', 'Opsi C', 'Opsi D', 'Opsi E ekstra'],
+    correctIndex: i === 0 ? 9 : i % 4,
+    explanation: `Penjelasan soal ${i + 1}`,
+  }));
+  // Inject a duplicate question to verify deduplication
+  raw.splice(2, 0, { ...raw[1] });
+
+  const normalized = normalizeQuizQuestions(raw, 25);
+  assert.equal(normalized.length, 25);
+  assert.equal(normalized[0].correctIndex, 0);
+  assert.equal(normalized[0].options.length, 4);
+  assert.equal(normalized[24].id, 'q-25');
 });

@@ -3,6 +3,14 @@ export interface UserStudyProfile {
   examDate: string; // YYYY-MM-DD
 }
 
+export interface StudyReferenceSource {
+  id: string;
+  sourceType: 'Buku' | 'Jurnal' | 'Majalah' | 'Referensi Lain' | string;
+  title: string;
+  authorOrPublisher: string;
+  insight: string;
+}
+
 export interface LessonSection {
   id: string;
   heading: string;
@@ -36,6 +44,7 @@ export interface StudyPackage {
   title: string;
   subjectContext: string;
   introWarm: string;
+  references?: StudyReferenceSource[];
   sections: LessonSection[];
   examKeyPoints: string[];
   flashcards: FlashcardItem[];

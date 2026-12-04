@@ -1,8 +1,16 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { CheckCircle2, HelpCircle, MessageCircle, Send } from 'lucide-react';
+import {
+  Award,
+  CheckCircle2,
+  HelpCircle,
+  MessageCircle,
+  RotateCcw,
+  Send,
+} from 'lucide-react';
 import type { QuizQuestion } from '../types/study';
 import { postStudyApi } from '../utils/apiClient';
+import { calculateQuizScore } from '../utils/studyLogic';
 import { MathText } from './MathText';
 
 interface PracticeQuizTabProps {
@@ -16,6 +24,8 @@ interface ShortFeedback {
   isUnderstandingStrong: boolean;
   supportiveFeedback: string;
 }
+
+type QuizFilterMode = 'all' | 'unanswered' | 'wrong';
 
 const EASE_CALM = [0.22, 1, 0.36, 1] as const;
 
@@ -41,14 +51,20 @@ export function PracticeQuizTab({
   const [simplifyErrors, setSimplifyErrors] = useState<Record<string, string>>(
     {}
   );
+  const [filterMode, setFilterMode] = useState<QuizFilterMode>('all');
 
-  useEffect(() => {
+  const resetQuiz = () => {
     setMcqSelections({});
     setShortDrafts({});
     setShortFeedbacks({});
     setSimplifiedMap({});
     setShortErrors({});
     setSimplifyErrors({});
+    setFilterMode('all');
+  };
+
+  useEffect(() => {
+    resetQuiz();
   }, [lessonKey]);
 
   const handleSelectMcq = (questionId: string, optionIdx: number) => {
@@ -153,299 +169,491 @@ export function PracticeQuizTab({
     }
   };
 
-  const answeredMcqCount = questions.filter(
-    (q) => q.type === 'mcq' && mcqSelections[q.id] !== undefined
-  ).length;
-  const answeredShortCount = questions.filter(
-    (q) => q.type === 'short' && shortFeedbacks[q.id] !== undefined
-  ).length;
-  const totalAnswered = answeredMcqCount + answeredShortCount;
+  const shortUnderstandingMap: Record<string, boolean> = {};
+  for (const [qId, fb] of Object.entries(shortFeedbacks)) {
+    shortUnderstandingMap[qId] = fb.isUnderstandingStrong;
+  }
 
-  const correctMcqCount = questions.filter(
-    (q) =>
-      q.type === 'mcq' &&
-      mcqSelections[q.id] !== undefined &&
-      mcqSelections[q.id] === q.correctIndex
-  ).length;
+  const score = calculateQuizScore({
+    questions,
+    mcqSelections,
+    shortUnderstandingMap,
+  });
+
+  const unansweredCount = Math.max(0, score.totalQuestions - score.answeredCount);
+  const progressPercent =
+    score.totalQuestions > 0
+      ? Math.round((score.answeredCount / score.totalQuestions) * 100)
+      : 0;
+
+  const indexedQuestions = questions.map((q, index) => ({ q, originalIndex: index }));
+  const visibleQuestions = indexedQuestions.filter(({ q }) => {
+    const isAnswered =
+      q.type === 'mcq'
+        ? mcqSelections[q.id] !== undefined
+        : shortFeedbacks[q.id] !== undefined;
+    if (filterMode === 'unanswered') return !isAnswered;
+    if (filterMode === 'wrong') {
+      if (!isAnswered) return false;
+      return q.type === 'mcq'
+        ? mcqSelections[q.id] !== q.correctIndex
+        : !shortFeedbacks[q.id]?.isUnderstandingStrong;
+    }
+    return true;
+  });
+
+  const renderFinalScorecard = () => (
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.52, ease: EASE_CALM }}
+      role="status"
+      aria-live="polite"
+      className={`border rounded-xl p-6 sm:p-8 space-y-4 ${
+        score.isPerfect
+          ? 'bg-[#4F7365]/10 border-[#4F7365]/45'
+          : 'bg-[#FFFBFB] border-[#B85D74]/40'
+      }`}
+    >
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="space-y-1.5">
+          <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[#4F7365]">
+            <Award className="w-4 h-4" aria-hidden="true" />
+            <span>Hasil Akhir Latihan Soal</span>
+          </div>
+          <h3 className="font-serif text-2xl sm:text-3xl font-medium text-[#2E2327]">
+            {score.isPerfect
+              ? 'Sempurna! Semua Soal Benar!'
+              : score.scoreOutOf100 >= 80
+              ? 'Hasil yang sangat bagus!'
+              : 'Latihan selesai, langkah yang mantap!'}
+          </h3>
+          <p className="text-sm text-[#6E5B61] max-w-xl leading-relaxed">
+            {score.isPerfect
+              ? `Selamat! Kamu berhasil menjawab benar semua ${score.totalQuestions} dari ${score.totalQuestions} soal dengan nilai sempurna 100.`
+              : `Kamu menjawab tepat ${score.correctCount} dari ${score.totalQuestions} soal (${score.wrongCount} soal perlu ditinjau ulang). Baca lagi penjelasan di nomor yang masih meleset ya.`}
+          </p>
+        </div>
+
+        <div className="bg-[#FDF7F8] border border-[#EAD8DD] rounded-xl px-6 py-4 text-center shrink-0">
+          <p className="text-xs font-medium text-[#6E5B61]">Nilai Akhir</p>
+          <p
+            data-testid="quiz-final-score"
+            className={`font-serif text-4xl font-semibold tabular-nums mt-0.5 ${
+              score.isPerfect ? 'text-[#4F7365]' : 'text-[#B85D74]'
+            }`}
+          >
+            {score.scoreOutOf100}
+            <span className="text-lg font-normal text-[#6E5B61]"> / 100</span>
+          </p>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 pt-1">
+        {score.wrongCount > 0 && (
+          <button
+            type="button"
+            onClick={() => setFilterMode('wrong')}
+            className="btn-editorial inline-flex items-center justify-center gap-2 bg-[#FFFBFB] hover:bg-[#F8ECEF] border border-[#EAD8DD] text-[#2E2327] text-xs sm:text-sm font-medium min-h-[44px] px-4 py-2.5 rounded-lg cursor-pointer whitespace-nowrap"
+          >
+            <span>Lihat Soal Perlu Diulang ({score.wrongCount})</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={resetQuiz}
+          className="btn-editorial inline-flex items-center justify-center gap-2 bg-[#B85D74] hover:bg-[#A14D63] text-[#FDF7F8] text-xs sm:text-sm font-medium min-h-[44px] px-5 py-2.5 rounded-lg cursor-pointer whitespace-nowrap"
+        >
+          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Ulangi Semua {score.totalQuestions} Soal</span>
+        </button>
+      </div>
+    </motion.div>
+  );
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#EAD8DD]">
-        <div>
-          <h2 className="font-serif text-xl sm:text-2xl font-medium text-[#2E2327]">
-            Latihan Soal Santai
-          </h2>
-          <p className="text-sm text-[#6E5B61] mt-0.5">
-            Tidak apa-apa kalau salah—yang penting tahu alasan di baliknya.
-          </p>
+      {/* Header & Live 100-Point Scoreboard */}
+      <div className="space-y-4 pb-5 border-b border-[#EAD8DD]">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <h2 className="font-serif text-xl sm:text-2xl font-medium text-[#2E2327]">
+              Latihan Soal ({score.totalQuestions} Soal)
+            </h2>
+            <p className="text-sm text-[#6E5B61] mt-0.5">
+              Jawab pelan-pelan semua soal untuk melihat nilai akhir hingga 100.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+            <div className="bg-[#F8ECEF] border border-[#EAD8DD] rounded-xl px-4 py-2.5 tabular-nums">
+              <p className="text-[11px] font-medium text-[#6E5B61]">
+                Skor Saat Ini (Maks. 100)
+              </p>
+              <p
+                data-testid="quiz-live-score"
+                className={`font-serif text-2xl font-semibold ${
+                  score.isPerfect ? 'text-[#4F7365]' : 'text-[#2E2327]'
+                }`}
+              >
+                {score.scoreOutOf100}
+                <span className="text-sm font-normal text-[#6E5B61]"> / 100</span>
+              </p>
+            </div>
+
+            <div className="text-xs sm:text-sm text-[#6E5B61] tabular-nums space-y-0.5">
+              <div>
+                Terjawab:{' '}
+                <strong className="text-[#2E2327]">{score.answeredCount}</strong>/
+                {score.totalQuestions}
+              </div>
+              <div>
+                Benar:{' '}
+                <strong className="text-[#4F7365]">{score.correctCount}</strong> ·
+                Salah:{' '}
+                <strong className="text-[#A14D63]">{score.wrongCount}</strong>
+              </div>
+            </div>
+          </div>
         </div>
-        <div className="text-xs sm:text-sm text-[#6E5B61] tabular-nums">
-          Terjawab: <strong className="text-[#2E2327]">{totalAnswered}</strong>/
-          {questions.length}
-          {answeredMcqCount > 0 && (
-            <span>
-              {' '}
-              · Pilihan ganda tepat: {correctMcqCount}/{answeredMcqCount}
-            </span>
+
+        {/* Progress Bar */}
+        <div
+          role="progressbar"
+          aria-valuenow={progressPercent}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label="Progres pengerjaan latihan soal"
+          className="h-1.5 w-full bg-[#EAD8DD] rounded-full overflow-hidden"
+        >
+          <div
+            className="h-full bg-[#B85D74] transition-[width] duration-500 ease-out"
+            style={{ width: `${progressPercent}%` }}
+          />
+        </div>
+
+        {/* Filter & Reset Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                { id: 'all', label: `Semua (${score.totalQuestions})` },
+                { id: 'unanswered', label: `Belum Dijawab (${unansweredCount})` },
+                { id: 'wrong', label: `Perlu Diulang (${score.wrongCount})` },
+              ] as const
+            ).map((item) => {
+              const active = filterMode === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setFilterMode(item.id)}
+                  className={`btn-editorial min-h-[40px] px-3.5 py-2 rounded-lg text-xs font-medium border cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'bg-[#B85D74] border-[#B85D74] text-[#FDF7F8]'
+                      : 'bg-[#FFFBFB] border-[#EAD8DD] text-[#6E5B61] hover:text-[#2E2327]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {score.answeredCount > 0 && (
+            <button
+              type="button"
+              onClick={resetQuiz}
+              className="btn-editorial inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg text-xs font-medium bg-[#FFFBFB] hover:bg-[#F8ECEF] border border-[#EAD8DD] text-[#6E5B61] hover:text-[#2E2327] cursor-pointer whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Ulangi Latihan</span>
+            </button>
           )}
         </div>
       </div>
 
-      <div className="space-y-6">
-        {questions.map((q, idx) => {
-          const selectedOption = mcqSelections[q.id];
-          const hasMcqAnswered =
-            q.type === 'mcq' && selectedOption !== undefined;
-          const isMcqCorrect =
-            hasMcqAnswered && selectedOption === q.correctIndex;
+      {/* Top Final Scorecard when Complete */}
+      {score.isComplete && renderFinalScorecard()}
 
-          const shortFeedback = shortFeedbacks[q.id];
-          const isAnswered =
-            q.type === 'mcq' ? hasMcqAnswered : Boolean(shortFeedback);
+      {/* Filtered Empty Notice */}
+      {visibleQuestions.length === 0 ? (
+        <div className="bg-[#F8ECEF] border border-[#EAD8DD] rounded-xl p-8 text-center space-y-3">
+          <p className="text-sm text-[#6E5B61]">
+            {filterMode === 'unanswered'
+              ? 'Semua soal sudah terjawab.'
+              : 'Belum ada soal yang perlu diulang di kategori ini.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => setFilterMode('all')}
+            className="btn-editorial inline-flex items-center justify-center bg-[#FFFBFB] border border-[#EAD8DD] text-[#2E2327] text-xs font-medium min-h-[44px] px-4 py-2 rounded-lg cursor-pointer"
+          >
+            Tampilkan Semua Soal
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {visibleQuestions.map(({ q, originalIndex }) => {
+            const selectedOption = mcqSelections[q.id];
+            const hasMcqAnswered =
+              q.type === 'mcq' && selectedOption !== undefined;
+            const isMcqCorrect =
+              hasMcqAnswered && selectedOption === q.correctIndex;
 
-          const simplified = simplifiedMap[q.id];
-          const isSimplifying = simplifyingId === q.id;
+            const shortFeedback = shortFeedbacks[q.id];
+            const isAnswered =
+              q.type === 'mcq' ? hasMcqAnswered : Boolean(shortFeedback);
 
-          return (
-            <section
-              key={q.id}
-              className="bg-[#F8ECEF] border border-[#EAD8DD] rounded-xl p-6 space-y-4"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <span className="text-xs font-medium text-[#6E5B61] tabular-nums">
-                  Soal {idx + 1} ·{' '}
-                  {q.type === 'mcq' ? 'Pilihan Ganda' : 'Konsep Singkat'}
-                </span>
-              </div>
+            const simplified = simplifiedMap[q.id];
+            const isSimplifying = simplifyingId === q.id;
 
-              <h3 className="text-[15.5px] sm:text-base font-medium text-[#2E2327] leading-relaxed">
-                <MathText text={q.question} />
-              </h3>
+            return (
+              <section
+                key={q.id}
+                className="bg-[#F8ECEF] border border-[#EAD8DD] rounded-xl p-6 space-y-4"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <span className="text-xs font-medium text-[#6E5B61] tabular-nums">
+                    Soal {originalIndex + 1} dari {questions.length} ·{' '}
+                    {q.type === 'mcq' ? 'Pilihan Ganda' : 'Konsep Singkat'}
+                  </span>
+                </div>
 
-              {/* Multiple Choice Options */}
-              {q.type === 'mcq' && q.options && (
-                <div className="space-y-2.5">
-                  {q.options.map((opt, optIdx) => {
-                    const isSelected = selectedOption === optIdx;
-                    const isCorrectOption = optIdx === q.correctIndex;
+                <h3 className="text-[15.5px] sm:text-base font-medium text-[#2E2327] leading-relaxed">
+                  <MathText text={q.question} />
+                </h3>
 
-                    let optionStyle =
-                      'bg-[#FFFBFB] border-[#EAD8DD] text-[#2E2327] hover:border-[#B85D74]/60';
-                    if (hasMcqAnswered) {
-                      if (isCorrectOption) {
-                        optionStyle =
-                          'bg-[#4F7365]/12 border-[#4F7365] text-[#2E2327]';
-                      } else if (isSelected && !isCorrectOption) {
-                        optionStyle =
-                          'bg-[#C97A7E]/15 border-[#C97A7E] text-[#2E2327]';
-                      } else {
-                        optionStyle =
-                          'bg-[#FFFBFB]/60 border-[#EAD8DD] text-[#6E5B61]';
+                {/* Multiple Choice Options */}
+                {q.type === 'mcq' && q.options && (
+                  <div className="space-y-2.5">
+                    {q.options.map((opt, optIdx) => {
+                      const isSelected = selectedOption === optIdx;
+                      const isCorrectOption = optIdx === q.correctIndex;
+
+                      let optionStyle =
+                        'bg-[#FFFBFB] border-[#EAD8DD] text-[#2E2327] hover:border-[#B85D74]/60';
+                      if (hasMcqAnswered) {
+                        if (isCorrectOption) {
+                          optionStyle =
+                            'bg-[#4F7365]/12 border-[#4F7365] text-[#2E2327]';
+                        } else if (isSelected && !isCorrectOption) {
+                          optionStyle =
+                            'bg-[#C97A7E]/15 border-[#C97A7E] text-[#2E2327]';
+                        } else {
+                          optionStyle =
+                            'bg-[#FFFBFB]/60 border-[#EAD8DD] text-[#6E5B61]';
+                        }
                       }
-                    }
 
-                    return (
-                      <button
-                        key={optIdx}
-                        type="button"
-                        onClick={() => handleSelectMcq(q.id, optIdx)}
-                        className={`btn-editorial w-full text-left flex items-start gap-3 border rounded-lg min-h-[44px] px-4 py-3 text-sm cursor-pointer ${optionStyle}`}
-                      >
-                        <span className="font-mono text-xs font-semibold mt-0.5 text-[#6E5B61] shrink-0">
-                          {String.fromCharCode(65 + optIdx)}.
-                        </span>
-                        <span className="leading-relaxed flex-1">
-                          <MathText text={opt} />
-                        </span>
-                        {hasMcqAnswered && isCorrectOption && (
-                          <CheckCircle2
-                            className="w-4 h-4 text-[#4F7365] shrink-0 mt-0.5"
-                            aria-label="Pilihan tepat"
-                          />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Short Conceptual Question */}
-              {q.type === 'short' && (
-                <div className="space-y-3">
-                  <textarea
-                    rows={3}
-                    value={shortDrafts[q.id] ?? ''}
-                    onChange={(e) =>
-                      setShortDrafts((prev) => ({
-                        ...prev,
-                        [q.id]: e.target.value,
-                      }))
-                    }
-                    placeholder="Tulis pemahamanmu dengan bahasamu sendiri di sini..."
-                    className="w-full bg-[#FFFBFB] border border-[#EAD8DD] rounded-lg px-4 py-3 text-sm text-[#2E2327] placeholder:text-[#6E5B61]/70 focus:border-[#B85D74] transition-colors duration-250"
-                  />
-
-                  {shortErrors[q.id] && (
-                    <p role="alert" className="text-xs text-[#A14D63]">
-                      {shortErrors[q.id]}
-                    </p>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => handleSubmitShort(q)}
-                      disabled={evaluatingId === q.id}
-                      className="btn-editorial w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#B85D74] hover:bg-[#A14D63] disabled:opacity-60 text-[#FDF7F8] text-xs sm:text-sm font-medium min-h-[44px] px-5 py-2.5 rounded-lg cursor-pointer whitespace-nowrap"
-                    >
-                      <Send className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>
-                        {evaluatingId === q.id
-                          ? 'Lagi menyimak jawabanmu...'
-                          : 'Cek Pemahamanku'}
-                      </span>
-                    </button>
+                      return (
+                        <button
+                          key={optIdx}
+                          type="button"
+                          onClick={() => handleSelectMcq(q.id, optIdx)}
+                          className={`btn-editorial w-full text-left flex items-start gap-3 border rounded-lg min-h-[44px] px-4 py-3 text-sm cursor-pointer ${optionStyle}`}
+                        >
+                          <span className="font-mono text-xs font-semibold mt-0.5 text-[#6E5B61] shrink-0">
+                            {String.fromCharCode(65 + optIdx)}.
+                          </span>
+                          <span className="leading-relaxed flex-1">
+                            <MathText text={opt} />
+                          </span>
+                          {hasMcqAnswered && isCorrectOption && (
+                            <CheckCircle2
+                              className="w-4 h-4 text-[#4F7365] shrink-0 mt-0.5"
+                              aria-label="Pilihan tepat"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
-                </div>
-              )}
+                )}
 
-              {/* Supportive Explanation Accordion */}
-              <AnimatePresence initial={false}>
-                {isAnswered && (
-                  <motion.div
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    transition={{ duration: 0.52, ease: EASE_CALM }}
-                    className="overflow-hidden"
-                  >
-                    <div className="pt-2 space-y-3">
-                      <div
-                        className={`bg-[#FFFBFB] border rounded-xl p-6 space-y-2.5 ${
-                          q.type === 'mcq'
-                            ? isMcqCorrect
+                {/* Short Conceptual Question */}
+                {q.type === 'short' && (
+                  <div className="space-y-3">
+                    <textarea
+                      rows={3}
+                      value={shortDrafts[q.id] ?? ''}
+                      onChange={(e) =>
+                        setShortDrafts((prev) => ({
+                          ...prev,
+                          [q.id]: e.target.value,
+                        }))
+                      }
+                      placeholder="Tulis pemahamanmu dengan bahasamu sendiri di sini..."
+                      className="w-full bg-[#FFFBFB] border border-[#EAD8DD] rounded-lg px-4 py-3 text-sm text-[#2E2327] placeholder:text-[#6E5B61]/70 focus:border-[#B85D74] transition-colors duration-250"
+                    />
+
+                    {shortErrors[q.id] && (
+                      <p role="alert" className="text-xs text-[#A14D63]">
+                        {shortErrors[q.id]}
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => handleSubmitShort(q)}
+                        disabled={evaluatingId === q.id}
+                        className="btn-editorial w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#B85D74] hover:bg-[#A14D63] disabled:opacity-60 text-[#FDF7F8] text-xs sm:text-sm font-medium min-h-[44px] px-5 py-2.5 rounded-lg cursor-pointer whitespace-nowrap"
+                      >
+                        <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {evaluatingId === q.id
+                            ? 'Lagi menyimak jawabanmu...'
+                            : 'Cek Pemahamanku'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Supportive Explanation Accordion */}
+                <AnimatePresence initial={false}>
+                  {isAnswered && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.52, ease: EASE_CALM }}
+                      className="overflow-hidden"
+                    >
+                      <div className="pt-2 space-y-3">
+                        <div
+                          className={`bg-[#FFFBFB] border rounded-xl p-6 space-y-2.5 ${
+                            q.type === 'mcq'
+                              ? isMcqCorrect
+                                ? 'border-[#4F7365]/45'
+                                : 'border-[#C97A7E]/55'
+                              : shortFeedback?.isUnderstandingStrong
                               ? 'border-[#4F7365]/45'
                               : 'border-[#C97A7E]/55'
-                            : shortFeedback?.isUnderstandingStrong
-                            ? 'border-[#4F7365]/45'
-                            : 'border-[#C97A7E]/55'
-                        }`}
-                      >
-                        {q.type === 'mcq' ? (
-                          <div className="flex items-center gap-2 text-xs font-semibold">
-                            {isMcqCorrect ? (
-                              <>
-                                <CheckCircle2
-                                  className="w-4 h-4 text-[#4F7365]"
-                                  aria-hidden="true"
-                                />
-                                <span className="text-[#4F7365]">
-                                  Tepat sekali!
-                                </span>
-                              </>
-                            ) : (
-                              <>
-                                <HelpCircle
-                                  className="w-4 h-4 text-[#A14D63]"
-                                  aria-hidden="true"
-                                />
-                                <span className="text-[#A14D63]">
-                                  Belum pas, tapi tidak apa-apa—yuk lihat alasannya:
-                                </span>
-                              </>
-                            )}
-                          </div>
-                        ) : (
-                          <div className="space-y-1.5">
-                            <div
-                              className={`flex items-center gap-2 text-xs font-semibold ${
-                                shortFeedback?.isUnderstandingStrong
-                                  ? 'text-[#4F7365]'
-                                  : 'text-[#B85D74]'
-                              }`}
-                            >
-                              <MessageCircle
-                                className="w-4 h-4"
-                                aria-hidden="true"
-                              />
-                              <span>
-                                {shortFeedback?.isUnderstandingStrong
-                                  ? 'Pemahamanmu sudah mengarah tepat!'
-                                  : 'Langkah bagus, yuk kita lengkapi bareng:'}
-                              </span>
+                          }`}
+                        >
+                          {q.type === 'mcq' ? (
+                            <div className="flex items-center gap-2 text-xs font-semibold">
+                              {isMcqCorrect ? (
+                                <>
+                                  <CheckCircle2
+                                    className="w-4 h-4 text-[#4F7365]"
+                                    aria-hidden="true"
+                                  />
+                                  <span className="text-[#4F7365]">
+                                    Tepat sekali!
+                                  </span>
+                                </>
+                              ) : (
+                                <>
+                                  <HelpCircle
+                                    className="w-4 h-4 text-[#A14D63]"
+                                    aria-hidden="true"
+                                  />
+                                  <span className="text-[#A14D63]">
+                                    Belum pas, tapi tidak apa-apa—yuk lihat alasannya:
+                                  </span>
+                                </>
+                              )}
                             </div>
-                            <p className="text-sm text-[#2E2327] leading-relaxed">
-                              <MathText text={shortFeedback?.supportiveFeedback ?? ''} />
-                            </p>
-                          </div>
-                        )}
-
-                        <p className="text-sm leading-relaxed text-[#2E2327]">
-                          <MathText text={q.explanation} />
-                        </p>
-
-                        {q.type === 'short' && q.sampleAnswer && (
-                          <p className="text-xs text-[#6E5B61] pt-1">
-                            <span className="font-medium text-[#2E2327]">
-                              Gambaran jawaban ringkas:{' '}
-                            </span>
-                            <MathText text={q.sampleAnswer} />
-                          </p>
-                        )}
-
-                        <div className="pt-1">
-                          <button
-                            type="button"
-                            onClick={() => handleSimplify(q)}
-                            disabled={isSimplifying}
-                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#B85D74] hover:text-[#A14D63] underline underline-offset-4 decoration-[#B85D74]/40 transition-colors duration-250 cursor-pointer disabled:opacity-60"
-                          >
-                            <span>
-                              {isSimplifying
-                                ? 'Menyederhanakan penjelasan...'
-                                : 'Jelaskan Lebih Sederhana Lagi'}
-                            </span>
-                          </button>
-                        </div>
-
-                        {simplifyErrors[q.id] && (
-                          <p role="alert" className="text-xs text-[#A14D63]">
-                            {simplifyErrors[q.id]}
-                          </p>
-                        )}
-
-                        <AnimatePresence initial={false}>
-                          {simplified && (
-                            <motion.div
-                              initial={{ opacity: 0, height: 0 }}
-                              animate={{ opacity: 1, height: 'auto' }}
-                              exit={{ opacity: 0, height: 0 }}
-                              transition={{
-                                duration: 0.52,
-                                ease: EASE_CALM,
-                              }}
-                              className="overflow-hidden"
-                            >
-                              <div className="mt-3 pt-3 border-t border-[#EAD8DD] text-sm text-[#2E2327] leading-relaxed">
-                                <p className="text-xs font-semibold text-[#B85D74] mb-1">
-                                  Versi paling simpelnya:
-                                </p>
-                                <p>
-                                  <MathText text={simplified} />
-                                </p>
+                          ) : (
+                            <div className="space-y-1.5">
+                              <div
+                                className={`flex items-center gap-2 text-xs font-semibold ${
+                                  shortFeedback?.isUnderstandingStrong
+                                    ? 'text-[#4F7365]'
+                                    : 'text-[#B85D74]'
+                                }`}
+                              >
+                                <MessageCircle
+                                  className="w-4 h-4"
+                                  aria-hidden="true"
+                                />
+                                <span>
+                                  {shortFeedback?.isUnderstandingStrong
+                                    ? 'Pemahamanmu sudah mengarah tepat!'
+                                    : 'Langkah bagus, yuk kita lengkapi bareng:'}
+                                </span>
                               </div>
-                            </motion.div>
+                              <p className="text-sm text-[#2E2327] leading-relaxed">
+                                <MathText
+                                  text={shortFeedback?.supportiveFeedback ?? ''}
+                                />
+                              </p>
+                            </div>
                           )}
-                        </AnimatePresence>
+
+                          <p className="text-sm leading-relaxed text-[#2E2327]">
+                            <MathText text={q.explanation} />
+                          </p>
+
+                          {q.type === 'short' && q.sampleAnswer && (
+                            <p className="text-xs text-[#6E5B61] pt-1">
+                              <span className="font-medium text-[#2E2327]">
+                                Gambaran jawaban ringkas:{' '}
+                              </span>
+                              <MathText text={q.sampleAnswer} />
+                            </p>
+                          )}
+
+                          <div className="pt-1">
+                            <button
+                              type="button"
+                              onClick={() => handleSimplify(q)}
+                              disabled={isSimplifying}
+                              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#B85D74] hover:text-[#A14D63] underline underline-offset-4 decoration-[#B85D74]/40 transition-colors duration-250 cursor-pointer disabled:opacity-60"
+                            >
+                              <span>
+                                {isSimplifying
+                                  ? 'Menyederhanakan penjelasan...'
+                                  : 'Jelaskan Lebih Sederhana Lagi'}
+                              </span>
+                            </button>
+                          </div>
+
+                          {simplifyErrors[q.id] && (
+                            <p role="alert" className="text-xs text-[#A14D63]">
+                              {simplifyErrors[q.id]}
+                            </p>
+                          )}
+
+                          <AnimatePresence initial={false}>
+                            {simplified && (
+                              <motion.div
+                                initial={{ opacity: 0, height: 0 }}
+                                animate={{ opacity: 1, height: 'auto' }}
+                                exit={{ opacity: 0, height: 0 }}
+                                transition={{
+                                  duration: 0.52,
+                                  ease: EASE_CALM,
+                                }}
+                                className="overflow-hidden"
+                              >
+                                <div className="mt-3 pt-3 border-t border-[#EAD8DD] text-sm text-[#2E2327] leading-relaxed">
+                                  <p className="text-xs font-semibold text-[#B85D74] mb-1">
+                                    Versi paling simpelnya:
+                                  </p>
+                                  <p>
+                                    <MathText text={simplified} />
+                                  </p>
+                                </div>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+                        </div>
                       </div>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </section>
-          );
-        })}
-      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Bottom Final Scorecard when Complete */}
+      {score.isComplete && renderFinalScorecard()}
     </div>
   );
 }

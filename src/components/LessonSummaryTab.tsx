@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { BookMarked, Lightbulb, RefreshCw } from 'lucide-react';
+import { BookMarked, Library, Lightbulb, RefreshCw } from 'lucide-react';
 import type { StudyPackage } from '../types/study';
 import { postStudyApi } from '../utils/apiClient';
 import { MathText } from './MathText';
@@ -22,6 +22,8 @@ export function LessonSummaryTab({ studyPackage }: LessonSummaryTabProps) {
   >({});
   const [loadingAnalogyId, setLoadingAnalogyId] = useState<string | null>(null);
   const [analogyError, setAnalogyError] = useState<Record<string, string>>({});
+
+  const references = studyPackage.references ?? [];
 
   const handleRequestAnalogy = async (
     sectionId: string,
@@ -102,7 +104,7 @@ export function LessonSummaryTab({ studyPackage }: LessonSummaryTabProps) {
                 {section.heading}
               </h3>
 
-              <div className="max-w-prose space-y-3 text-[15px] sm:text-[15.5px] leading-[1.75] text-[#2E2327]">
+              <div className="max-w-prose space-y-3.5 text-[15px] sm:text-[15.5px] leading-[1.78] text-[#2E2327]">
                 {section.paragraphs.map((para, idx) => (
                   <p key={idx}>
                     <MathText text={para} />
@@ -189,6 +191,47 @@ export function LessonSummaryTab({ studyPackage }: LessonSummaryTabProps) {
           );
         })}
       </div>
+
+      {/* Sumber Rujukan Lintas Bacaan (Buku, Jurnal, & Majalah) */}
+      {references.length > 0 && (
+        <aside
+          aria-labelledby="cross-sources-title"
+          className="bg-[#FFFBFB] border border-[#EAD8DD] rounded-xl p-6 sm:p-7 space-y-4"
+        >
+          <div className="flex items-center gap-2.5">
+            <Library className="w-4 h-4 text-[#B85D74]" aria-hidden="true" />
+            <h3
+              id="cross-sources-title"
+              className="font-serif text-lg sm:text-xl font-medium text-[#2E2327]"
+            >
+              Sumber Rujukan Lintas Bacaan (Buku, Jurnal, &amp; Majalah)
+            </h3>
+          </div>
+          <p className="text-xs sm:text-sm text-[#6E5B61]">
+            Materi di atas dirangkum dengan memadukan sudut pandang buku teks,
+            riset jurnal ilmiah, dan liputan majalah populer supaya tetap akurat
+            namun gampang dicerna.
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {references.map((ref) => (
+              <div
+                key={ref.id}
+                className="bg-[#F8ECEF]/65 border border-[#EAD8DD] rounded-xl p-4 sm:p-5 space-y-1.5"
+              >
+                <p className="text-[11px] font-semibold tracking-wide uppercase text-[#B85D74]">
+                  {ref.sourceType} · {ref.authorOrPublisher}
+                </p>
+                <h4 className="font-serif text-base font-medium text-[#2E2327] leading-snug">
+                  {ref.title}
+                </h4>
+                <p className="text-xs sm:text-[13.5px] leading-relaxed text-[#6E5B61]">
+                  <MathText text={ref.insight} />
+                </p>
+              </div>
+            ))}
+          </div>
+        </aside>
+      )}
 
       {/* Poin Penting yang Sering Keluar di Ujian Callout Box */}
       {studyPackage.examKeyPoints.length > 0 && (

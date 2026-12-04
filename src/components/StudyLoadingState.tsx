@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 
 const MATERI_MESSAGES = [
-  'Sebentar ya, lagi merangkum materi dari buku referensi biar gampang dibaca...',
-  'Lagi nyusun analogi sehari-hari supaya konsepnya langsung kebayang...',
-  'Lagi bikin kartu hafalan dan latihan soal yang santai buat kamu...',
+  'Sebentar ya, lagi merangkum materi dari buku, jurnal, dan majalah biar gampang dimengerti...',
+  'Lagi nyusun penjelasan panjang dan analogi sehari-hari supaya langsung masuk ke pikiran...',
+  'Lagi menyiapkan 12–15 kartu hafalan dan 25 latihan soal buat kamu...',
 ];
 
 const LENS_MESSAGES = [

@@ -38,12 +38,19 @@ test('extractRetryDelayMs parses retryDelay JSON and human duration strings', ()
   assert.equal(extractRetryDelayMs(new Error('random error')), null);
 });
 
-test('computeCooldownMs applies long cooldown for daily free-tier quota exhaustion', () => {
+test('computeCooldownMs applies long cooldown for daily free-tier quota exhaustion and timeouts', () => {
   const dailyErr = new Error(
     'GenerateRequestsPerDayPerProjectPerModel-FreeTier "retryDelay":"57162s"'
   );
   const cooldown = computeCooldownMs(dailyErr, 'quota_exhausted', 20_000);
   assert.equal(cooldown, 21_600_000);
+
+  const timeoutCooldown = computeCooldownMs(
+    new Error('MODEL_TIMEOUT: UNAVAILABLE'),
+    'server_busy',
+    20_000
+  );
+  assert.equal(timeoutCooldown, 180_000);
 });
 
 test('orderCandidatesByHealth puts healthy models ahead of cooling-down models and filters multimodal when needed', () => {

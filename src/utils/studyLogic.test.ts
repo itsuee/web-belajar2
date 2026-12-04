@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calculateDaysUntilExam,
+  calculateQuizScore,
   createFlashcardDeckState,
   FOCUS_DURATION_SECONDS,
   formatExamCountdown,
@@ -115,4 +116,43 @@ test('validateAttachmentFile accepts .txt and .pdf under 8MB and rejects others'
     type: 'application/pdf',
   });
   assert.equal(tooBig.ok, false);
+});
+
+test('calculateQuizScore outputs 100 when all 25 questions are answered correctly', () => {
+  const questions = Array.from({ length: 25 }, (_, i) => ({
+    id: `q-${i + 1}`,
+    type: 'mcq' as const,
+    question: `Soal ${i + 1}`,
+    options: ['A', 'B', 'C', 'D'],
+    correctIndex: i % 4,
+    explanation: 'Penjelasan',
+  }));
+
+  const perfectSelections: Record<string, number> = {};
+  for (const q of questions) {
+    perfectSelections[q.id] = q.correctIndex;
+  }
+
+  const perfect = calculateQuizScore({
+    questions,
+    mcqSelections: perfectSelections,
+  });
+  assert.equal(perfect.totalQuestions, 25);
+  assert.equal(perfect.answeredCount, 25);
+  assert.equal(perfect.correctCount, 25);
+  assert.equal(perfect.wrongCount, 0);
+  assert.equal(perfect.scoreOutOf100, 100);
+  assert.equal(perfect.isComplete, true);
+  assert.equal(perfect.isPerfect, true);
+
+  const partialSelections = { ...perfectSelections, 'q-1': (questions[0].correctIndex + 1) % 4 };
+  const partial = calculateQuizScore({
+    questions,
+    mcqSelections: partialSelections,
+  });
+  assert.equal(partial.correctCount, 24);
+  assert.equal(partial.wrongCount, 1);
+  assert.equal(partial.scoreOutOf100, 96);
+  assert.equal(partial.isComplete, true);
+  assert.equal(partial.isPerfect, false);
 });
