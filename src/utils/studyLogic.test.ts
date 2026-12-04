@@ -14,6 +14,8 @@ import {
   markFlashcardMastered,
   parseStudyProfile,
   REST_DURATION_SECONDS,
+  safeGetStorageItem,
+  safeSetStorageItem,
   validateAttachmentFile,
 } from './studyLogic';
 
@@ -155,4 +157,25 @@ test('calculateQuizScore outputs 100 when all 25 questions are answered correctl
   assert.equal(partial.scoreOutOf100, 96);
   assert.equal(partial.isComplete, true);
   assert.equal(partial.isPerfect, false);
+});
+
+test('safeGetStorageItem and safeSetStorageItem handle throwing or missing storage gracefully', () => {
+  const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    get() {
+      throw new Error('SecurityError: storage blocked');
+    },
+  });
+
+  try {
+    assert.equal(safeGetStorageItem('any-key'), null);
+    assert.equal(safeSetStorageItem('any-key', 'value'), false);
+  } finally {
+    if (originalDescriptor) {
+      Object.defineProperty(globalThis, 'localStorage', originalDescriptor);
+    } else {
+      delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
+  }
 });

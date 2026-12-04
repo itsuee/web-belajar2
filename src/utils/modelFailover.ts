@@ -22,6 +22,7 @@ export type FailureKind =
   | 'quota_exhausted'
   | 'server_busy'
   | 'model_unsupported'
+  | 'invalid_output'
   | 'unknown';
 
 export function extractRetryDelayMs(err: unknown): number | null {
@@ -85,7 +86,26 @@ export function classifyModelError(err: unknown): FailureKind {
     return 'model_unsupported';
   }
 
+  if (
+    raw.includes('MALFORMED_JSON_RESPONSE') ||
+    raw.includes('EMPTY_MODEL_RESPONSE') ||
+    err instanceof SyntaxError
+  ) {
+    return 'invalid_output';
+  }
+
   if (errStatus === 400 || raw.includes('INVALID_ARGUMENT')) {
+    const lower = raw.toLowerCase();
+    if (
+      lower.includes('json mode') ||
+      lower.includes('developer instruction') ||
+      lower.includes('response_schema') ||
+      lower.includes('thinking') ||
+      lower.includes('not supported') ||
+      lower.includes('unsupported')
+    ) {
+      return 'model_unsupported';
+    }
     return 'bad_request';
   }
 
@@ -112,9 +132,12 @@ export function computeCooldownMs(
   }
   if (kind === 'server_busy') {
     if (isTimeoutError(err)) {
-      return Math.max(baseCooldownMs * 9, 180_000);
+      return Math.max(baseCooldownMs * 15, 300_000);
     }
     return baseCooldownMs;
+  }
+  if (kind === 'invalid_output') {
+    return Math.min(baseCooldownMs, 15_000);
   }
   return baseCooldownMs;
 }
@@ -123,7 +146,7 @@ export function orderCandidatesByHealth(
   candidates: ModelCandidate[],
   cooldownUntil: Record<string, number>,
   nowMs: number = Date.now(),
-  options: { requireMultimodalFile?: boolean } = {}
+  options: { requireMultimodalFile?: boolean; preferModelId?: string } = {}
 ): ModelCandidate[] {
   const eligible = options.requireMultimodalFile
     ? candidates.filter((c) => c.supportsMultimodalFile)
@@ -138,6 +161,14 @@ export function orderCandidatesByHealth(
       healthy.push(candidate);
     } else {
       coolingDown.push(candidate);
+    }
+  }
+
+  if (options.preferModelId) {
+    const preferredIdx = healthy.findIndex((c) => c.id === options.preferModelId);
+    if (preferredIdx > 0) {
+      const [preferred] = healthy.splice(preferredIdx, 1);
+      healthy.unshift(preferred);
     }
   }
 
@@ -193,6 +224,7 @@ export async function executeWithModelFailover<T>(
     attemptTimeoutMs?: number;
     totalBudgetMs?: number;
     requireMultimodalFile?: boolean;
+    preferModelId?: string;
     retryBusyDelayMs?: number;
     now?: () => number;
     sleep?: (ms: number) => Promise<void>;
@@ -211,6 +243,7 @@ export async function executeWithModelFailover<T>(
   const startMs = nowFn();
   const ordered = orderCandidatesByHealth(candidates, cooldownUntil, startMs, {
     requireMultimodalFile: options.requireMultimodalFile,
+    preferModelId: options.preferModelId,
   });
 
   let lastError: unknown;
@@ -245,9 +278,9 @@ export async function executeWithModelFailover<T>(
     } catch (err) {
       lastError = err;
       const kind = classifyModelError(err);
-      options.onSwitch?.(candidate.id, kind, err);
 
       if (kind === 'auth' || kind === 'bad_request') {
+        options.onSwitch?.(candidate.id, kind, err);
         throw err;
       }
 
@@ -266,10 +299,12 @@ export async function executeWithModelFailover<T>(
         if (!preferredQuotaError) {
           preferredQuotaError = err;
         }
-      } else if (kind === 'model_unsupported') {
+      } else if (kind === 'model_unsupported' || kind === 'invalid_output') {
         cooldownUntil[candidate.id] =
           nowFn() + computeCooldownMs(err, kind, baseCooldownMs);
       }
+
+      options.onSwitch?.(candidate.id, kind, err);
     }
   }
 

@@ -156,6 +156,6 @@ test('normalizeQuizQuestions deduplicates, clamps correctIndex, enforces 4 optio
   const normalized = normalizeQuizQuestions(raw, 25);
   assert.equal(normalized.length, 25);
   assert.equal(normalized[0].correctIndex, 0);
-  assert.equal(normalized[0].options.length, 4);
+  assert.equal(normalized[0].options?.length, 4);
   assert.equal(normalized[24].id, 'q-25');
 });

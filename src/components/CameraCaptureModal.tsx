@@ -101,10 +101,17 @@ export function CameraCaptureModal({
   }, [isOpen, facingMode, onClose]);
 
   const handleSnap = () => {
-    if (!videoRef.current || cameraState !== 'ready') return;
+    const video = videoRef.current;
+    if (!video || cameraState !== 'ready') return;
+    if (video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) {
+      setCameraError(
+        'Kamera masih menyesuaikan fokus sebentar. Tunggu satu detik lalu coba jepret lagi ya.'
+      );
+      return;
+    }
     try {
       const captured = captureFrameFromVideo(
-        videoRef.current,
+        video,
         `lensa-soal-${Date.now()}.jpg`
       );
       onCapture(captured);

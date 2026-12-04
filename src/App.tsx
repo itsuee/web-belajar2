@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BookOpen, Layers, Pause, PenTool, Play } from 'lucide-react';
 import type {
@@ -14,7 +14,13 @@ import {
   DEFAULT_ENCOURAGEMENT_NOTE,
   getDefaultAutostartProfile,
   parseStudyProfile,
+  safeGetStorageItem,
+  safeSetStorageItem,
 } from './utils/studyLogic';
+import {
+  normalizeLensSolution,
+  normalizeStudyPackage,
+} from './utils/studyNormalizer';
 import { postStudyApi } from './utils/apiClient';
 import { SAMPLE_STUDY_PACKAGE } from './data/sampleLesson';
 import { SAMPLE_LENS_SOLUTION } from './data/sampleLens';
@@ -35,13 +41,13 @@ const EASE_CALM = [0.22, 1, 0.36, 1] as const;
 
 export default function App() {
   const [profile, setProfile] = useState<UserStudyProfile | null>(() => {
-    const saved = parseStudyProfile(localStorage.getItem(PROFILE_STORAGE_KEY));
+    const saved = parseStudyProfile(safeGetStorageItem(PROFILE_STORAGE_KEY));
     if (saved) return saved;
 
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') {
       const autostartProfile = getDefaultAutostartProfile();
-      localStorage.setItem(
+      safeSetStorageItem(
         PROFILE_STORAGE_KEY,
         JSON.stringify(autostartProfile)
       );
@@ -53,7 +59,7 @@ export default function App() {
   const [isEditingProfile, setIsEditingProfile] = useState(false);
 
   const [encouragementNote, setEncouragementNote] = useState<string>(() => {
-    const savedNote = localStorage.getItem(NOTE_STORAGE_KEY);
+    const savedNote = safeGetStorageItem(NOTE_STORAGE_KEY);
     return savedNote && savedNote.trim()
       ? savedNote
       : DEFAULT_ENCOURAGEMENT_NOTE;
@@ -84,9 +90,24 @@ export default function App() {
   } | null>(null);
   const [lastRequestType, setLastRequestType] = useState<'materi' | 'lensa'>('materi');
 
+  const activeRequestRef = useRef<AbortController | null>(null);
+
+  const cancelActiveRequest = () => {
+    if (activeRequestRef.current) {
+      activeRequestRef.current.abort();
+      activeRequestRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      cancelActiveRequest();
+    };
+  }, []);
+
   useEffect(() => {
     if (profile) {
-      localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
+      safeSetStorageItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
     }
   }, [profile]);
 
@@ -97,7 +118,7 @@ export default function App() {
 
   const handleSaveNote = (newNote: string) => {
     setEncouragementNote(newNote);
-    localStorage.setItem(NOTE_STORAGE_KEY, newNote);
+    safeSetStorageItem(NOTE_STORAGE_KEY, newNote);
   };
 
   const handleGenerateStudy = async (payload: {
@@ -106,6 +127,10 @@ export default function App() {
     notesText?: string;
     attachment?: NoteAttachment | null;
   }) => {
+    cancelActiveRequest();
+    const controller = new AbortController();
+    activeRequestRef.current = controller;
+
     setInputMode('materi');
     setLastRequestType('materi');
     setLastPayload(payload);
@@ -115,33 +140,58 @@ export default function App() {
     setLoadingTopic(payload.topic || payload.attachment?.fileName || '');
 
     try {
-      const data = await postStudyApi<StudyPackage>('/api/study/generate', {
-        topic: payload.topic,
+      const data = await postStudyApi<StudyPackage>(
+        '/api/study/generate',
+        {
+          topic: payload.topic,
+          focus: payload.focus,
+          notesText: payload.notesText,
+          fileBase64: payload.attachment?.base64Data,
+          fileMimeType: payload.attachment?.mimeType,
+          fileName: payload.attachment?.fileName,
+        },
+        undefined,
+        { signal: controller.signal }
+      );
+
+      if (controller.signal.aborted || activeRequestRef.current !== controller) {
+        return;
+      }
+
+      const normalized = normalizeStudyPackage(data, {
+        topic: payload.topic || payload.attachment?.fileName,
         focus: payload.focus,
-        notesText: payload.notesText,
-        fileBase64: payload.attachment?.base64Data,
-        fileMimeType: payload.attachment?.mimeType,
-        fileName: payload.attachment?.fileName,
       });
 
-      if (!data.title || !Array.isArray(data.sections)) {
+      if (!normalized) {
         throw new Error(
           'Maaf, materi belum berhasil dirangkum. Coba ulangi sebentar lagi ya.'
         );
       }
 
       setLensSolution(null);
-      setStudyPackage(data);
-      setLessonKey(`${data.title}-${Date.now()}`);
+      setStudyPackage(normalized);
+      setLessonKey(`${normalized.title}-${Date.now()}`);
       setActiveTab('materi');
     } catch (err) {
-      setApiError(
-        err instanceof Error
-          ? err.message
-          : 'Terjadi gangguan jaringan saat menyiapkan materi.'
-      );
+      if (
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        return;
+      }
+      if (activeRequestRef.current === controller) {
+        setApiError(
+          err instanceof Error
+            ? err.message
+            : 'Terjadi gangguan jaringan saat menyiapkan materi.'
+        );
+      }
     } finally {
-      setIsLoading(false);
+      if (activeRequestRef.current === controller) {
+        activeRequestRef.current = null;
+        setIsLoading(false);
+      }
     }
   };
 
@@ -149,6 +199,10 @@ export default function App() {
     image: LensImageAttachment;
     extraQuestion?: string;
   }) => {
+    cancelActiveRequest();
+    const controller = new AbortController();
+    activeRequestRef.current = controller;
+
     setLastRequestType('lensa');
     setLastLensPayload(payload);
     setIsLoading(true);
@@ -157,13 +211,23 @@ export default function App() {
     setLoadingTopic(payload.image.fileName);
 
     try {
-      const data = await postStudyApi<LensSolution>('/api/study/lens', {
-        imageBase64: payload.image.base64Data,
-        imageMimeType: payload.image.mimeType,
-        extraQuestion: payload.extraQuestion,
-      });
+      const data = await postStudyApi<LensSolution>(
+        '/api/study/lens',
+        {
+          imageBase64: payload.image.base64Data,
+          imageMimeType: payload.image.mimeType,
+          extraQuestion: payload.extraQuestion,
+        },
+        undefined,
+        { signal: controller.signal }
+      );
 
-      if (!data.finalAnswer || !Array.isArray(data.steps)) {
+      if (controller.signal.aborted || activeRequestRef.current !== controller) {
+        return;
+      }
+
+      const normalized = normalizeLensSolution(data);
+      if (!normalized) {
         throw new Error(
           'Maaf, soal di foto belum berhasil terbaca. Coba ambil ulang agar lebih jelas ya.'
         );
@@ -171,22 +235,35 @@ export default function App() {
 
       setStudyPackage(null);
       setLensSolution({
-        ...data,
+        ...normalized,
         imagePreviewUrl: payload.image.previewDataUrl,
       });
       setLensKey(`lens-${Date.now()}`);
     } catch (err) {
-      setApiError(
-        err instanceof Error
-          ? err.message
-          : 'Terjadi gangguan jaringan saat membaca foto soal.'
-      );
+      if (
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        return;
+      }
+      if (activeRequestRef.current === controller) {
+        setApiError(
+          err instanceof Error
+            ? err.message
+            : 'Terjadi gangguan jaringan saat membaca foto soal.'
+        );
+      }
     } finally {
-      setIsLoading(false);
+      if (activeRequestRef.current === controller) {
+        activeRequestRef.current = null;
+        setIsLoading(false);
+      }
     }
   };
 
   const handleLoadSamplePreview = () => {
+    cancelActiveRequest();
+    setIsLoading(false);
     setApiError(null);
     setLensSolution(null);
     setStudyPackage(SAMPLE_STUDY_PACKAGE);
@@ -195,6 +272,8 @@ export default function App() {
   };
 
   const handleLoadSampleLens = () => {
+    cancelActiveRequest();
+    setIsLoading(false);
     setApiError(null);
     setStudyPackage(null);
     setLensSolution(SAMPLE_LENS_SOLUTION);

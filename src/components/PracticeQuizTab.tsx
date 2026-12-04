@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Award,
@@ -52,19 +52,33 @@ export function PracticeQuizTab({
     {}
   );
   const [filterMode, setFilterMode] = useState<QuizFilterMode>('all');
+  const activeControllersRef = useRef<Set<AbortController>>(new Set());
+
+  const cancelQuizRequests = () => {
+    for (const controller of activeControllersRef.current) {
+      controller.abort();
+    }
+    activeControllersRef.current.clear();
+  };
 
   const resetQuiz = () => {
+    cancelQuizRequests();
     setMcqSelections({});
     setShortDrafts({});
     setShortFeedbacks({});
     setSimplifiedMap({});
     setShortErrors({});
     setSimplifyErrors({});
+    setEvaluatingId(null);
+    setSimplifyingId(null);
     setFilterMode('all');
   };
 
   useEffect(() => {
     resetQuiz();
+    return () => {
+      cancelQuizRequests();
+    };
   }, [lessonKey]);
 
   const handleSelectMcq = (questionId: string, optionIdx: number) => {
@@ -84,6 +98,10 @@ export function PracticeQuizTab({
       return;
     }
 
+    const controller = new AbortController();
+    activeControllersRef.current.add(controller);
+    const reqLessonKey = lessonKey;
+
     setEvaluatingId(q.id);
     setShortErrors((prev) => {
       const next = { ...prev };
@@ -95,13 +113,19 @@ export function PracticeQuizTab({
       const data = await postStudyApi<{
         isUnderstandingStrong?: boolean;
         supportiveFeedback?: string;
-      }>('/api/study/evaluate-short', {
-        topic,
-        question: q.question,
-        sampleAnswer: q.sampleAnswer,
-        userAnswer: draft,
-      });
-      if (!data.supportiveFeedback) {
+      }>(
+        '/api/study/evaluate-short',
+        {
+          topic,
+          question: q.question,
+          sampleAnswer: q.sampleAnswer,
+          userAnswer: draft,
+        },
+        undefined,
+        { signal: controller.signal }
+      );
+      if (controller.signal.aborted || reqLessonKey !== lessonKey) return;
+      if (!data.supportiveFeedback || !data.supportiveFeedback.trim()) {
         throw new Error('Belum bisa memeriksa jawabanmu saat ini.');
       }
 
@@ -110,10 +134,16 @@ export function PracticeQuizTab({
         [q.id]: {
           userAnswer: draft,
           isUnderstandingStrong: Boolean(data.isUnderstandingStrong),
-          supportiveFeedback: data.supportiveFeedback!,
+          supportiveFeedback: data.supportiveFeedback!.trim(),
         },
       }));
     } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        return;
+      }
       setShortErrors((prev) => ({
         ...prev,
         [q.id]:
@@ -122,11 +152,18 @@ export function PracticeQuizTab({
             : 'Gagal memeriksa jawaban singkat.',
       }));
     } finally {
-      setEvaluatingId(null);
+      activeControllersRef.current.delete(controller);
+      if (!controller.signal.aborted) {
+        setEvaluatingId((curr) => (curr === q.id ? null : curr));
+      }
     }
   };
 
   const handleSimplify = async (q: QuizQuestion) => {
+    const controller = new AbortController();
+    activeControllersRef.current.add(controller);
+    const reqLessonKey = lessonKey;
+
     setSimplifyingId(q.id);
     setSimplifyErrors((prev) => {
       const next = { ...prev };
@@ -147,16 +184,25 @@ export function PracticeQuizTab({
           question: q.question,
           correctAnswer: correctAnswerText,
           previousExplanation: simplifiedMap[q.id] ?? q.explanation,
-        }
+        },
+        undefined,
+        { signal: controller.signal }
       );
-      if (!data.simplifiedExplanation) {
+      if (controller.signal.aborted || reqLessonKey !== lessonKey) return;
+      if (!data.simplifiedExplanation || !data.simplifiedExplanation.trim()) {
         throw new Error('Belum bisa menyederhanakan penjelasan saat ini.');
       }
       setSimplifiedMap((prev) => ({
         ...prev,
-        [q.id]: data.simplifiedExplanation!,
+        [q.id]: data.simplifiedExplanation!.trim(),
       }));
     } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        return;
+      }
       setSimplifyErrors((prev) => ({
         ...prev,
         [q.id]:
@@ -165,7 +211,10 @@ export function PracticeQuizTab({
             : 'Gagal membuat penjelasan lebih sederhana.',
       }));
     } finally {
-      setSimplifyingId(null);
+      activeControllersRef.current.delete(controller);
+      if (!controller.signal.aborted) {
+        setSimplifyingId((curr) => (curr === q.id ? null : curr));
+      }
     }
   };
 
@@ -174,8 +223,9 @@ export function PracticeQuizTab({
     shortUnderstandingMap[qId] = fb.isUnderstandingStrong;
   }
 
+  const safeQuestions = questions ?? [];
   const score = calculateQuizScore({
-    questions,
+    questions: safeQuestions,
     mcqSelections,
     shortUnderstandingMap,
   });
@@ -186,7 +236,7 @@ export function PracticeQuizTab({
       ? Math.round((score.answeredCount / score.totalQuestions) * 100)
       : 0;
 
-  const indexedQuestions = questions.map((q, index) => ({ q, originalIndex: index }));
+  const indexedQuestions = safeQuestions.map((q, index) => ({ q, originalIndex: index }));
   const visibleQuestions = indexedQuestions.filter(({ q }) => {
     const isAnswered =
       q.type === 'mcq'

@@ -8,7 +8,7 @@ export interface MathSegment {
  * Currency strings like "$50" or "$ 10" stay plain text rather than triggering math mode.
  */
 export function splitMathSegments(input: string): MathSegment[] {
-  if (!input) return [];
+  if (typeof input !== 'string' || !input) return [];
 
   const segments: MathSegment[] = [];
   let cursor = 0;

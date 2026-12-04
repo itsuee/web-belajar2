@@ -50,10 +50,10 @@ test('computeCooldownMs applies long cooldown for daily free-tier quota exhausti
     'server_busy',
     20_000
   );
-  assert.equal(timeoutCooldown, 180_000);
+  assert.equal(timeoutCooldown, 300_000);
 });
 
-test('orderCandidatesByHealth puts healthy models ahead of cooling-down models and filters multimodal when needed', () => {
+test('orderCandidatesByHealth puts healthy models ahead of cooling-down models, prefers sticky model, and filters multimodal when needed', () => {
   const now = 100_000;
   const cooldown = {
     'gemini-4-hydrogen': now + 21_600_000,
@@ -62,6 +62,11 @@ test('orderCandidatesByHealth puts healthy models ahead of cooling-down models a
   const ordered = orderCandidatesByHealth(FREE_TIER_MODEL_POOL, cooldown, now);
   assert.equal(ordered[0].id, 'gemini-3.5-flash-lite');
   assert.equal(ordered[ordered.length - 1].id, 'gemini-4-hydrogen');
+
+  const preferred = orderCandidatesByHealth(FREE_TIER_MODEL_POOL, cooldown, now, {
+    preferModelId: 'gemini-3.5-flash',
+  });
+  assert.equal(preferred[0].id, 'gemini-3.5-flash');
 
   const multimodalOnly = orderCandidatesByHealth(FREE_TIER_MODEL_POOL, cooldown, now, {
     requireMultimodalFile: true,
@@ -188,4 +193,35 @@ test('executeWithModelFailover aborts timed-out attempts and skips quick-retry f
   assert.equal(result.modelUsed, 'gemini-3.5-flash-lite');
   assert.equal(abortedCount, 1);
   assert.deepEqual(attempts, ['gemini-4-hydrogen', 'gemini-3.5-flash-lite']);
+});
+
+test('executeWithModelFailover fails over on malformed JSON output or model capability 400 errors', async () => {
+  const cooldown: Record<string, number> = {};
+  const tried: string[] = [];
+
+  const result = await executeWithModelFailover(
+    FREE_TIER_MODEL_POOL.slice(0, 3),
+    cooldown,
+    async (candidate) => {
+      tried.push(candidate.id);
+      if (candidate.id === 'gemini-4-hydrogen') {
+        throw Object.assign(
+          new Error('INVALID_ARGUMENT: Thinking level is not supported for this model'),
+          { status: 400 }
+        );
+      }
+      if (candidate.id === 'gemini-3.5-flash-lite') {
+        throw new Error('MALFORMED_JSON_RESPONSE: broken json');
+      }
+      return { ok: true };
+    },
+    { retryBusyDelayMs: 0, sleep: async () => {} }
+  );
+
+  assert.equal(result.modelUsed, 'gemini-3.1-flash-lite');
+  assert.deepEqual(tried, [
+    'gemini-4-hydrogen',
+    'gemini-3.5-flash-lite',
+    'gemini-3.1-flash-lite',
+  ]);
 });

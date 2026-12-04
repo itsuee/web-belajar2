@@ -8,6 +8,20 @@ import {
   executeWithModelFailover,
   FREE_TIER_MODEL_POOL,
 } from '../utils/modelFailover.ts';
+import {
+  extractAndParseJson,
+  normalizeFlashcards,
+  normalizeLensSolution,
+  normalizeQuizQuestions,
+  normalizeReferenceSources,
+  normalizeStudyPackage,
+} from '../utils/studyNormalizer.ts';
+
+export {
+  normalizeFlashcards,
+  normalizeQuizQuestions,
+  normalizeReferenceSources,
+};
 
 export type ApiRequest = IncomingMessage & {
   body?: unknown;
@@ -28,14 +42,21 @@ function getKeyFingerprint(): string {
   return crypto.createHash('sha256').update(apiKey).digest('hex').slice(0, 12);
 }
 
-function loadCooldownState(): Record<string, number> {
+function loadCooldownState(): {
+  cooldowns: Record<string, number>;
+  lastWorkingModel?: string;
+} {
   try {
-    if (!fs.existsSync(COOLDOWN_STORE_PATH)) return {};
+    if (!fs.existsSync(COOLDOWN_STORE_PATH)) return { cooldowns: {} };
     const parsed = JSON.parse(
       fs.readFileSync(COOLDOWN_STORE_PATH, 'utf8')
-    ) as { keyHash?: string; cooldowns?: Record<string, number> };
+    ) as {
+      keyHash?: string;
+      cooldowns?: Record<string, number>;
+      lastWorkingModel?: string;
+    };
     if (parsed.keyHash !== getKeyFingerprint() || !parsed.cooldowns) {
-      return {};
+      return { cooldowns: {} };
     }
     const now = Date.now();
     const active: Record<string, number> = {};
@@ -44,24 +65,39 @@ function loadCooldownState(): Record<string, number> {
         active[id] = until;
       }
     }
-    return active;
+    return {
+      cooldowns: active,
+      lastWorkingModel:
+        typeof parsed.lastWorkingModel === 'string'
+          ? parsed.lastWorkingModel
+          : undefined,
+    };
   } catch {
-    return {};
+    return { cooldowns: {} };
   }
 }
 
-function persistCooldownState(cooldowns: Record<string, number>): void {
+function persistCooldownState(
+  cooldowns: Record<string, number>,
+  lastWorkingModel?: string
+): void {
   try {
     fs.writeFileSync(
       COOLDOWN_STORE_PATH,
-      JSON.stringify({ keyHash: getKeyFingerprint(), cooldowns })
+      JSON.stringify({
+        keyHash: getKeyFingerprint(),
+        cooldowns,
+        lastWorkingModel,
+      })
     );
   } catch {
     // Ignore filesystem errors; in-memory cooldowns remain active
   }
 }
 
-const modelCooldownUntil: Record<string, number> = loadCooldownState();
+const loadedState = loadCooldownState();
+const modelCooldownUntil: Record<string, number> = loadedState.cooldowns;
+let lastWorkingModel: string | undefined = loadedState.lastWorkingModel;
 
 export const PEDAGOGY_SYSTEM_INSTRUCTION = `Kamu adalah teman belajar yang cerdas, hangat, sabar, dan suportif—ibarat sedang menjelaskan materi kuliah atau ujian sambil ngobrol santai minum kopi.
 
@@ -240,6 +276,18 @@ export function formatApiError(err: unknown): {
       message: 'Format permintaan perlu disesuaikan. Coba ringkas teks atau topikmu ya.',
     };
   }
+  if (
+    raw.includes('MALFORMED_JSON_RESPONSE') ||
+    raw.includes('EMPTY_MODEL_RESPONSE') ||
+    err instanceof SyntaxError
+  ) {
+    return {
+      status: 500,
+      code: 'INVALID_AI_OUTPUT',
+      message:
+        'Respons AI sempat terpotong atau belum lengkap. Tunggu beberapa detik lalu klik "Coba Lagi" ya.',
+    };
+  }
   return {
     status: 500,
     code: 'UPSTREAM_ERROR',
@@ -262,193 +310,77 @@ function logRouteError(route: string, err: unknown): { status: number; message: 
   return { status, message };
 }
 
-async function generateContentResilient(
+async function generateContentResilient<T>(
   ai: GoogleGenAI,
   params: {
     contents: unknown;
     systemInstruction: string;
     responseSchema: Record<string, unknown>;
     requireMultimodalFile?: boolean;
+    attemptTimeoutMs?: number;
+    parseError: string;
+    validate?: (parsed: T) => boolean;
   }
-) {
+): Promise<T> {
   const isVercel = Boolean(process.env.VERCEL);
-  const { value, modelUsed } = await executeWithModelFailover(
-    FREE_TIER_MODEL_POOL,
-    modelCooldownUntil,
-    async (candidate, abortSignal) => {
-      return await ai.models.generateContent({
-        model: candidate.id,
-        contents: params.contents as Parameters<
-          typeof ai.models.generateContent
-        >[0]['contents'],
-        config: {
-          abortSignal,
-          systemInstruction: params.systemInstruction,
-          responseMimeType: 'application/json',
-          responseSchema: params.responseSchema,
-          ...(candidate.supportsThinkingLow
-            ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-            : {}),
-        },
-      });
-    },
-    {
-      attemptTimeoutMs: 24_000,
-      totalBudgetMs: isVercel ? 52_000 : 56_000,
-      requireMultimodalFile: params.requireMultimodalFile,
-      onSwitch: (failedModel, kind) => {
-        persistCooldownState(modelCooldownUntil);
-        console.info(
-          `[model-failover] Switching from ${failedModel} (${kind}) to backup candidate`
-        );
+  try {
+    const { value, modelUsed } = await executeWithModelFailover(
+      FREE_TIER_MODEL_POOL,
+      modelCooldownUntil,
+      async (candidate, abortSignal) => {
+        const isGemma = candidate.id.startsWith('gemma-');
+        const res = await ai.models.generateContent({
+          model: candidate.id,
+          contents: params.contents as Parameters<
+            typeof ai.models.generateContent
+          >[0]['contents'],
+          config: {
+            abortSignal,
+            systemInstruction: isGemma
+              ? `${params.systemInstruction}\n\nPENTING: Jawab HANYA dengan objek JSON valid sesuai struktur yang diminta tanpa teks pengantar.`
+              : params.systemInstruction,
+            ...(isGemma
+              ? {}
+              : {
+                  responseMimeType: 'application/json',
+                  responseSchema: params.responseSchema,
+                }),
+            ...(candidate.supportsThinkingLow
+              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+              : {}),
+          },
+        });
+        const parsed = extractAndParseJson<T>(res.text, params.parseError);
+        if (params.validate && !params.validate(parsed)) {
+          throw new Error(`MALFORMED_JSON_RESPONSE: ${params.parseError}`);
+        }
+        return parsed;
       },
-    }
-  );
-  persistCooldownState(modelCooldownUntil);
-  console.info(`[model-failover] Served via ${modelUsed}`);
-  return value;
-}
-
-function safeParseJson<T>(rawText: string | undefined, fallbackError: string): T {
-  const cleaned = (rawText ?? '')
-    .trim()
-    .replace(/^```json\s*/i, '')
-    .replace(/^```\s*/i, '')
-    .replace(/\s*```$/i, '');
-  if (!cleaned) {
-    throw new Error(fallbackError);
+      {
+        attemptTimeoutMs: params.attemptTimeoutMs ?? 20_000,
+        totalBudgetMs: isVercel ? 52_000 : 58_000,
+        requireMultimodalFile: params.requireMultimodalFile,
+        preferModelId: lastWorkingModel,
+        onSwitch: (failedModel, kind, err) => {
+          if (lastWorkingModel === failedModel) {
+            lastWorkingModel = undefined;
+          }
+          persistCooldownState(modelCooldownUntil, lastWorkingModel);
+          const snippet =
+            err instanceof Error ? err.message.replace(/\s+/g, ' ').slice(0, 120) : '';
+          console.info(
+            `[model-failover] Switching from ${failedModel} (${kind}: ${snippet})`
+          );
+        },
+      }
+    );
+    lastWorkingModel = modelUsed;
+    persistCooldownState(modelCooldownUntil, lastWorkingModel);
+    console.info(`[model-failover] Served via ${modelUsed}`);
+    return value;
+  } finally {
+    persistCooldownState(modelCooldownUntil, lastWorkingModel);
   }
-  return JSON.parse(cleaned) as T;
-}
-
-export interface NormalizedReferenceSource {
-  id: string;
-  sourceType: string;
-  title: string;
-  authorOrPublisher: string;
-  insight: string;
-}
-
-export interface NormalizedFlashcard {
-  id: string;
-  front: string;
-  back: string;
-  hint?: string;
-}
-
-export interface NormalizedMcqQuestion {
-  id: string;
-  type: 'mcq';
-  question: string;
-  options: string[];
-  correctIndex: number;
-  explanation: string;
-}
-
-export function normalizeReferenceSources(
-  rawRefs: unknown
-): NormalizedReferenceSource[] {
-  if (!Array.isArray(rawRefs)) return [];
-  const results: NormalizedReferenceSource[] = [];
-  for (let i = 0; i < rawRefs.length; i += 1) {
-    const item = rawRefs[i];
-    if (!item || typeof item !== 'object') continue;
-    const obj = item as Record<string, unknown>;
-    const title = String(obj.title ?? '').trim();
-    const insight = String(obj.insight ?? '').trim();
-    if (!title || !insight) continue;
-    const sourceTypeRaw = String(obj.sourceType ?? 'Buku').trim();
-    const sourceType =
-      sourceTypeRaw === 'Buku' ||
-      sourceTypeRaw === 'Jurnal' ||
-      sourceTypeRaw === 'Majalah' ||
-      sourceTypeRaw === 'Referensi Lain'
-        ? sourceTypeRaw
-        : sourceTypeRaw || 'Referensi Lain';
-    results.push({
-      id: String(obj.id ?? `ref-${i + 1}`).trim() || `ref-${i + 1}`,
-      sourceType,
-      title,
-      authorOrPublisher: String(obj.authorOrPublisher ?? 'Sumber Akademik').trim(),
-      insight,
-    });
-  }
-  return results;
-}
-
-export function normalizeFlashcards(rawCards: unknown): NormalizedFlashcard[] {
-  if (!Array.isArray(rawCards)) return [];
-  const results: NormalizedFlashcard[] = [];
-  for (let i = 0; i < rawCards.length; i += 1) {
-    const item = rawCards[i];
-    if (!item || typeof item !== 'object') continue;
-    const obj = item as Record<string, unknown>;
-    const front = String(obj.front ?? '').trim();
-    const back = String(obj.back ?? '').trim();
-    if (!front || !back) continue;
-    const hint = typeof obj.hint === 'string' && obj.hint.trim() ? obj.hint.trim() : undefined;
-    results.push({
-      id: String(obj.id ?? `fc-${i + 1}`).trim() || `fc-${i + 1}`,
-      front,
-      back,
-      ...(hint ? { hint } : {}),
-    });
-  }
-  return results;
-}
-
-export function normalizeQuizQuestions(
-  rawQuiz: unknown,
-  targetCount = 25
-): NormalizedMcqQuestion[] {
-  if (!Array.isArray(rawQuiz)) return [];
-  const results: NormalizedMcqQuestion[] = [];
-  const seenQuestions = new Set<string>();
-
-  for (let i = 0; i < rawQuiz.length; i += 1) {
-    const item = rawQuiz[i];
-    if (!item || typeof item !== 'object') continue;
-    const obj = item as Record<string, unknown>;
-    const question = String(obj.question ?? '').trim();
-    if (!question) continue;
-    const dedupKey = question.toLowerCase().replace(/\s+/g, ' ');
-    if (seenQuestions.has(dedupKey)) continue;
-
-    const rawOptions = Array.isArray(obj.options)
-      ? obj.options.map((opt) => String(opt ?? '').trim()).filter(Boolean)
-      : [];
-
-    if (rawOptions.length < 2) continue;
-    while (rawOptions.length < 4) {
-      rawOptions.push(`Pilihan alternatif ${rawOptions.length + 1}`);
-    }
-    const options = rawOptions.slice(0, 4);
-
-    const parsedIdx =
-      typeof obj.correctIndex === 'number'
-        ? Math.round(obj.correctIndex)
-        : Number.parseInt(String(obj.correctIndex ?? '0'), 10);
-    const correctIndex =
-      Number.isFinite(parsedIdx) && parsedIdx >= 0 && parsedIdx <= 3 ? parsedIdx : 0;
-
-    const explanation =
-      String(obj.explanation ?? '').trim() ||
-      `Jawaban yang paling tepat adalah opsi ${String.fromCharCode(65 + correctIndex)} karena paling sesuai dengan konsep inti materi ini.`;
-
-    seenQuestions.add(dedupKey);
-    results.push({
-      id: `q-${results.length + 1}`,
-      type: 'mcq',
-      question,
-      options,
-      correctIndex,
-      explanation,
-    });
-
-    if (results.length >= targetCount) break;
-  }
-
-  return results;
 }
 
 const lessonAndFlashcardsSchema = {
@@ -756,32 +688,35 @@ export async function handleStudyGenerate(
 
     const hasMultimodalFile = Boolean(fileBase64 && fileMimeType);
 
-    const [lessonResponse, quizResponse] = await Promise.all([
-      generateContentResilient(ai, {
+    const [lessonGenerated, quizGenerated] = await Promise.all([
+      generateContentResilient<Record<string, unknown>>(ai, {
         contents: { parts: [...attachmentParts, { text: lessonPromptLines }] },
         systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
         responseSchema: lessonAndFlashcardsSchema,
         requireMultimodalFile: hasMultimodalFile,
+        parseError: 'Respons materi kosong atau tidak lengkap.',
+        validate: (parsed) =>
+          Boolean(
+            parsed &&
+              typeof parsed.title === 'string' &&
+              parsed.title.trim().length > 0 &&
+              Array.isArray(parsed.sections) &&
+              parsed.sections.length > 0
+          ),
       }),
-      generateContentResilient(ai, {
-        contents: { parts: [...attachmentParts, { text: quizPromptLines }] },
-        systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
-        responseSchema: quizSetSchema,
-        requireMultimodalFile: hasMultimodalFile,
-      }),
+      new Promise<void>((resolve) => setTimeout(resolve, 300)).then(() =>
+        generateContentResilient<{ quiz?: unknown[] }>(ai, {
+          contents: { parts: [...attachmentParts, { text: quizPromptLines }] },
+          systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+          responseSchema: quizSetSchema,
+          requireMultimodalFile: hasMultimodalFile,
+          parseError: 'Respons latihan soal kosong atau tidak lengkap.',
+          validate: (parsed) =>
+            Boolean(parsed && Array.isArray(parsed.quiz) && parsed.quiz.length > 0),
+        })
+      ),
     ]);
 
-    const lessonGenerated = safeParseJson<Record<string, unknown>>(
-      lessonResponse.text,
-      'Respons materi kosong.'
-    );
-    const quizGenerated = safeParseJson<{ quiz?: unknown[] }>(
-      quizResponse.text,
-      'Respons latihan soal kosong.'
-    );
-
-    const references = normalizeReferenceSources(lessonGenerated.references);
-    const flashcards = normalizeFlashcards(lessonGenerated.flashcards);
     let quiz = normalizeQuizQuestions(quizGenerated.quiz, 25);
 
     if (quiz.length > 0 && quiz.length < 25) {
@@ -796,15 +731,14 @@ export async function handleStudyGenerate(
       ].join('\n');
 
       try {
-        const topUpResponse = await generateContentResilient(ai, {
+        const topUpParsed = await generateContentResilient<{ quiz?: unknown[] }>(ai, {
           contents: { parts: [{ text: topUpPrompt }] },
           systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
           responseSchema: quizSetSchema,
+          parseError: 'Respons soal tambahan kosong.',
+          validate: (parsed) =>
+            Boolean(parsed && Array.isArray(parsed.quiz) && parsed.quiz.length > 0),
         });
-        const topUpParsed = safeParseJson<{ quiz?: unknown[] }>(
-          topUpResponse.text,
-          'Respons soal tambahan kosong.'
-        );
         quiz = normalizeQuizQuestions(
           [...quiz, ...(Array.isArray(topUpParsed.quiz) ? topUpParsed.quiz : [])],
           25
@@ -814,14 +748,22 @@ export async function handleStudyGenerate(
       }
     }
 
-    sendJson(res, 200, {
-      ...lessonGenerated,
-      references,
-      flashcards,
-      quiz,
-      topic: cleanTopic || fileName || 'Catatan Belajar',
-      focus: cleanFocus || undefined,
-    });
+    const normalizedPackage = normalizeStudyPackage(
+      {
+        ...lessonGenerated,
+        quiz,
+      },
+      {
+        topic: cleanTopic || fileName || 'Catatan Belajar',
+        focus: cleanFocus || undefined,
+      }
+    );
+
+    if (!normalizedPackage) {
+      throw new Error('MALFORMED_JSON_RESPONSE: Struktur materi belum lengkap.');
+    }
+
+    sendJson(res, 200, normalizedPackage);
   } catch (err) {
     const { status, message } = logRouteError('/api/study/generate', err);
     sendJson(res, status, { error: message });
@@ -859,9 +801,13 @@ export async function handleStudyAnalogy(
       .filter(Boolean)
       .join('\n');
 
-    const response = await generateContentResilient(ai, {
+    const data = await generateContentResilient<{
+      analogyTitle: string;
+      analogyText: string;
+    }>(ai, {
       contents: prompt,
       systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+      attemptTimeoutMs: 12_000,
       responseSchema: {
         type: Type.OBJECT,
         properties: {
@@ -877,13 +823,15 @@ export async function handleStudyAnalogy(
         },
         required: ['analogyTitle', 'analogyText'],
       },
+      parseError: 'Gagal membaca analogi.',
+      validate: (parsed) =>
+        Boolean(parsed && typeof parsed.analogyText === 'string' && parsed.analogyText.trim()),
     });
 
-    const data = safeParseJson<{ analogyTitle: string; analogyText: string }>(
-      response.text,
-      'Gagal membaca analogi.'
-    );
-    sendJson(res, 200, data);
+    sendJson(res, 200, {
+      analogyTitle: (data.analogyTitle || 'Contoh Sehari-hari Lainnya').trim(),
+      analogyText: data.analogyText.trim(),
+    });
   } catch (err) {
     const { status, message } = logRouteError('/api/study/analogy', err);
     sendJson(res, status, { error: message });
@@ -919,9 +867,12 @@ export async function handleStudySimplify(
       .filter(Boolean)
       .join('\n');
 
-    const response = await generateContentResilient(ai, {
+    const data = await generateContentResilient<{
+      simplifiedExplanation: string;
+    }>(ai, {
       contents: prompt,
       systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+      attemptTimeoutMs: 12_000,
       responseSchema: {
         type: Type.OBJECT,
         properties: {
@@ -933,13 +884,18 @@ export async function handleStudySimplify(
         },
         required: ['simplifiedExplanation'],
       },
+      parseError: 'Gagal menyederhanakan penjelasan.',
+      validate: (parsed) =>
+        Boolean(
+          parsed &&
+            typeof parsed.simplifiedExplanation === 'string' &&
+            parsed.simplifiedExplanation.trim()
+        ),
     });
 
-    const data = safeParseJson<{ simplifiedExplanation: string }>(
-      response.text,
-      'Gagal menyederhanakan penjelasan.'
-    );
-    sendJson(res, 200, data);
+    sendJson(res, 200, {
+      simplifiedExplanation: data.simplifiedExplanation.trim(),
+    });
   } catch (err) {
     const { status, message } = logRouteError('/api/study/simplify', err);
     sendJson(res, status, { error: message });
@@ -975,9 +931,13 @@ export async function handleStudyEvaluateShort(
       .filter(Boolean)
       .join('\n');
 
-    const response = await generateContentResilient(ai, {
+    const data = await generateContentResilient<{
+      isUnderstandingStrong: boolean;
+      supportiveFeedback: string;
+    }>(ai, {
       contents: prompt,
       systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+      attemptTimeoutMs: 12_000,
       responseSchema: {
         type: Type.OBJECT,
         properties: {
@@ -993,13 +953,19 @@ export async function handleStudyEvaluateShort(
         },
         required: ['isUnderstandingStrong', 'supportiveFeedback'],
       },
+      parseError: 'Gagal mengevaluasi jawaban.',
+      validate: (parsed) =>
+        Boolean(
+          parsed &&
+            typeof parsed.supportiveFeedback === 'string' &&
+            parsed.supportiveFeedback.trim()
+        ),
     });
 
-    const data = safeParseJson<{
-      isUnderstandingStrong: boolean;
-      supportiveFeedback: string;
-    }>(response.text, 'Gagal mengevaluasi jawaban.');
-    sendJson(res, 200, data);
+    sendJson(res, 200, {
+      isUnderstandingStrong: Boolean(data.isUnderstandingStrong),
+      supportiveFeedback: data.supportiveFeedback.trim(),
+    });
   } catch (err) {
     const { status, message } = logRouteError('/api/study/evaluate-short', err);
     sendJson(res, status, { error: message });
@@ -1050,7 +1016,7 @@ export async function handleStudyLens(
       .filter(Boolean)
       .join('\n');
 
-    const response = await generateContentResilient(ai, {
+    const rawData = await generateContentResilient<Record<string, unknown>>(ai, {
       contents: {
         parts: [
           {
@@ -1065,13 +1031,15 @@ export async function handleStudyLens(
       systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
       responseSchema: lensSolutionSchema,
       requireMultimodalFile: true,
+      parseError: 'Gagal membaca soal dari gambar.',
+      validate: (parsed) => normalizeLensSolution(parsed) !== null,
     });
 
-    const data = safeParseJson<Record<string, unknown>>(
-      response.text,
-      'Gagal membaca soal dari gambar.'
-    );
-    sendJson(res, 200, data);
+    const normalized = normalizeLensSolution(rawData);
+    if (!normalized) {
+      throw new Error('MALFORMED_JSON_RESPONSE: Gagal membaca soal dari gambar.');
+    }
+    sendJson(res, 200, normalized);
   } catch (err) {
     const { status, message } = logRouteError('/api/study/lens', err);
     sendJson(res, status, { error: message });
@@ -1111,9 +1079,10 @@ export async function handleStudyLensClarify(
       .filter(Boolean)
       .join('\n');
 
-    const response = await generateContentResilient(ai, {
+    const data = await generateContentResilient<{ clearerLogic: string }>(ai, {
       contents: prompt,
       systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+      attemptTimeoutMs: 12_000,
       responseSchema: {
         type: Type.OBJECT,
         properties: {
@@ -1125,13 +1094,14 @@ export async function handleStudyLensClarify(
         },
         required: ['clearerLogic'],
       },
+      parseError: 'Gagal menyederhanakan logika langkah ini.',
+      validate: (parsed) =>
+        Boolean(parsed && typeof parsed.clearerLogic === 'string' && parsed.clearerLogic.trim()),
     });
 
-    const data = safeParseJson<{ clearerLogic: string }>(
-      response.text,
-      'Gagal menyederhanakan logika langkah ini.'
-    );
-    sendJson(res, 200, data);
+    sendJson(res, 200, {
+      clearerLogic: data.clearerLogic.trim(),
+    });
   } catch (err) {
     const { status, message } = logRouteError('/api/study/lens-clarify', err);
     sendJson(res, status, { error: message });

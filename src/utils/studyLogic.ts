@@ -137,6 +137,29 @@ export function formatExamCountdown(
   return `Ujian ${Math.abs(days)} hari lalu${suffix}`;
 }
 
+export function safeGetStorageItem(key: string): string | null {
+  try {
+    if (typeof globalThis === 'undefined' || !('localStorage' in globalThis)) {
+      return null;
+    }
+    return globalThis.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function safeSetStorageItem(key: string, value: string): boolean {
+  try {
+    if (typeof globalThis === 'undefined' || !('localStorage' in globalThis)) {
+      return false;
+    }
+    globalThis.localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function parseStudyProfile(raw: string | null): UserStudyProfile | null {
   if (!raw) return null;
   try {

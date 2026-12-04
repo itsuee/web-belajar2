@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BookMarked, Library, Lightbulb, RefreshCw } from 'lucide-react';
 import type { StudyPackage } from '../types/study';
@@ -23,7 +23,23 @@ export function LessonSummaryTab({ studyPackage }: LessonSummaryTabProps) {
   const [loadingAnalogyId, setLoadingAnalogyId] = useState<string | null>(null);
   const [analogyError, setAnalogyError] = useState<Record<string, string>>({});
 
+  const lessonSignature = `${studyPackage.title}::${studyPackage.sections?.length ?? 0}`;
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    setExtraAnalogies({});
+    setAnalogyError({});
+    setLoadingAnalogyId(null);
+
+    return () => {
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+    };
+  }, [lessonSignature]);
+
   const references = studyPackage.references ?? [];
+  const sections = studyPackage.sections ?? [];
+  const examKeyPoints = studyPackage.examKeyPoints ?? [];
 
   const handleRequestAnalogy = async (
     sectionId: string,
@@ -31,6 +47,10 @@ export function LessonSummaryTab({ studyPackage }: LessonSummaryTabProps) {
     paragraphs: string[],
     previousAnalogy?: string
   ) => {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setLoadingAnalogyId(sectionId);
     setAnalogyError((prev) => {
       const next = { ...prev };
@@ -44,22 +64,31 @@ export function LessonSummaryTab({ studyPackage }: LessonSummaryTabProps) {
         {
           topic: studyPackage.title || studyPackage.topic,
           sectionHeading: heading,
-          sectionSummary: paragraphs.join(' ').slice(0, 800),
+          sectionSummary: (paragraphs ?? []).join(' ').slice(0, 800),
           previousAnalogy:
             extraAnalogies[sectionId]?.analogyText ?? previousAnalogy,
-        }
+        },
+        undefined,
+        { signal: controller.signal }
       );
-      if (!data.analogyText) {
+      if (controller.signal.aborted) return;
+      if (!data.analogyText || !data.analogyText.trim()) {
         throw new Error('Maaf, belum bisa membuat contoh baru saat ini.');
       }
       setExtraAnalogies((prev) => ({
         ...prev,
         [sectionId]: {
-          analogyTitle: data.analogyTitle || 'Contoh Sehari-hari Lainnya',
-          analogyText: data.analogyText!,
+          analogyTitle: data.analogyTitle?.trim() || 'Contoh Sehari-hari Lainnya',
+          analogyText: data.analogyText!.trim(),
         },
       }));
     } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        return;
+      }
       setAnalogyError((prev) => ({
         ...prev,
         [sectionId]:
@@ -68,7 +97,10 @@ export function LessonSummaryTab({ studyPackage }: LessonSummaryTabProps) {
             : 'Gagal memuat contoh sehari-hari.',
       }));
     } finally {
-      setLoadingAnalogyId(null);
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+        setLoadingAnalogyId(null);
+      }
     }
   };
 
@@ -90,10 +122,11 @@ export function LessonSummaryTab({ studyPackage }: LessonSummaryTabProps) {
 
       {/* Lesson Sections */}
       <div className="space-y-9">
-        {studyPackage.sections.map((section) => {
+        {sections.map((section) => {
           const extra = extraAnalogies[section.id];
           const isFetching = loadingAnalogyId === section.id;
           const errMsg = analogyError[section.id];
+          const paragraphs = section.paragraphs ?? [];
 
           return (
             <section
@@ -105,7 +138,7 @@ export function LessonSummaryTab({ studyPackage }: LessonSummaryTabProps) {
               </h3>
 
               <div className="max-w-prose space-y-3.5 text-[15px] sm:text-[15.5px] leading-[1.78] text-[#2E2327]">
-                {section.paragraphs.map((para, idx) => (
+                {paragraphs.map((para, idx) => (
                   <p key={idx}>
                     <MathText text={para} />
                   </p>
@@ -234,7 +267,7 @@ export function LessonSummaryTab({ studyPackage }: LessonSummaryTabProps) {
       )}
 
       {/* Poin Penting yang Sering Keluar di Ujian Callout Box */}
-      {studyPackage.examKeyPoints.length > 0 && (
+      {examKeyPoints.length > 0 && (
         <aside
           aria-labelledby="exam-key-points-title"
           className="bg-[#F8ECEF] border border-[#EAD8DD] rounded-xl p-6 sm:p-7"
@@ -252,7 +285,7 @@ export function LessonSummaryTab({ studyPackage }: LessonSummaryTabProps) {
             </h3>
           </div>
           <ul className="space-y-2.5 text-[14.5px] leading-relaxed text-[#2E2327]">
-            {studyPackage.examKeyPoints.map((point, index) => (
+            {examKeyPoints.map((point, index) => (
               <li key={index} className="flex items-start gap-3">
                 <span
                   aria-hidden="true"

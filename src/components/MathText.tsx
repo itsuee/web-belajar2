@@ -3,20 +3,28 @@ import katex from 'katex';
 import { splitMathSegments } from '../utils/mathFormat';
 
 interface MathTextProps {
-  text: string;
+  text?: string | null;
   className?: string;
 }
 
-function renderKatexHtml(expr: string, displayMode: boolean): string {
-  return katex.renderToString(expr, {
-    displayMode,
-    throwOnError: false,
-    strict: false,
-    output: 'htmlAndMathml',
-  });
+function renderKatexHtml(expr: string, displayMode: boolean): string | null {
+  try {
+    return katex.renderToString(expr, {
+      displayMode,
+      throwOnError: false,
+      strict: false,
+      output: 'htmlAndMathml',
+    });
+  } catch {
+    return null;
+  }
 }
 
 export function MathText({ text, className = '' }: MathTextProps) {
+  if (typeof text !== 'string' || !text) {
+    return null;
+  }
+
   const segments = splitMathSegments(text);
 
   if (segments.length === 0) {
@@ -31,6 +39,13 @@ export function MathText({ text, className = '' }: MathTextProps) {
         }
         if (segment.type === 'block-math') {
           const html = renderKatexHtml(segment.content, true);
+          if (!html) {
+            return (
+              <span key={index} className="block my-1.5 font-mono text-sm">
+                {segment.content}
+              </span>
+            );
+          }
           return (
             <span
               key={index}
@@ -40,6 +55,9 @@ export function MathText({ text, className = '' }: MathTextProps) {
           );
         }
         const html = renderKatexHtml(segment.content, false);
+        if (!html) {
+          return <Fragment key={index}>{segment.content}</Fragment>;
+        }
         return (
           <span
             key={index}

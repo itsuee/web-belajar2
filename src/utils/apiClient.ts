@@ -97,20 +97,92 @@ async function parseApiResponse<T>(res: Response): Promise<T> {
   return parsed;
 }
 
+export interface PostStudyApiOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+const DEFAULT_API_TIMEOUT_MS = 65_000;
+
+function createAbortError(): Error {
+  const err = new Error('Permintaan dibatalkan.');
+  err.name = 'AbortError';
+  return err;
+}
+
+function isAbortLikeError(err: unknown): boolean {
+  return (
+    err instanceof Error &&
+    (err.name === 'AbortError' || err.message.includes('aborted'))
+  );
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  externalSignal?: AbortSignal
+): Promise<Response> {
+  if (externalSignal?.aborted) {
+    throw createAbortError();
+  }
+
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = () => {
+    controller.abort();
+  };
+  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, Math.max(1, timeoutMs));
+
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (externalSignal?.aborted) {
+      throw createAbortError();
+    }
+    if (timedOut || isAbortLikeError(err)) {
+      throw new Error(
+        'Koneksi ke server AI terlalu lama. Coba klik "Coba Lagi" sebentar lagi ya.'
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  }
+}
+
 export async function postStudyApi<T>(
   url: string,
   payload: unknown,
-  configOverride?: StudyApiTransportConfig
+  configOverride?: StudyApiTransportConfig,
+  options?: PostStudyApiOptions
 ): Promise<T> {
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_API_TIMEOUT_MS;
+  const externalSignal = options?.signal;
   const supabaseTarget = resolveSupabaseEdgeEndpoint(url, configOverride);
 
   if (supabaseTarget) {
     try {
-      const supabaseRes = await fetch(supabaseTarget.url, {
-        method: 'POST',
-        headers: supabaseTarget.headers,
-        body: JSON.stringify(payload),
-      });
+      const supabaseRes = await fetchWithTimeout(
+        supabaseTarget.url,
+        {
+          method: 'POST',
+          headers: supabaseTarget.headers,
+          body: JSON.stringify(payload),
+        },
+        timeoutMs,
+        externalSignal
+      );
 
       const rawText = await supabaseRes.text();
       let parsed: (T & { error?: string }) | null = null;
@@ -152,14 +224,18 @@ export async function postStudyApi<T>(
         }
       }
     } catch (err) {
+      if (externalSignal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        throw createAbortError();
+      }
       // Only rethrow intentional server-side study error messages;
-      // network/CORS/gateway errors fall back to same-origin /api/study/*.
+      // network/CORS/timeout/gateway errors fall back to same-origin /api/study/*.
       if (
         err instanceof Error &&
         !err.message.includes('fetch') &&
         !err.message.includes('Fetch') &&
         !err.message.includes('NetworkError') &&
         !err.message.includes('Load failed') &&
+        !err.message.includes('terlalu lama') &&
         !(err instanceof TypeError)
       ) {
         throw err;
@@ -167,11 +243,34 @@ export async function postStudyApi<T>(
     }
   }
 
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
+  try {
+    const res = await fetchWithTimeout(
+      url,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      timeoutMs,
+      externalSignal
+    );
 
-  return parseApiResponse<T>(res);
+    return await parseApiResponse<T>(res);
+  } catch (err) {
+    if (externalSignal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+      throw createAbortError();
+    }
+    if (
+      err instanceof TypeError ||
+      (err instanceof Error &&
+        (err.message.includes('Failed to fetch') ||
+          err.message.includes('NetworkError') ||
+          err.message.includes('Load failed')))
+    ) {
+      throw new Error(
+        'Gagal terhubung ke server AI. Periksa koneksi internetmu lalu klik "Coba Lagi" ya.'
+      );
+    }
+    throw err;
+  }
 }

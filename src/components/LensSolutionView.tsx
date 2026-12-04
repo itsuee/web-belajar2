@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
@@ -27,7 +27,25 @@ export function LensSolutionView({
   const [clarifyingId, setClarifyingId] = useState<string | null>(null);
   const [clarifyErrors, setClarifyErrors] = useState<Record<string, string>>({});
 
+  const lensSignature = `${solution.recognizedQuestion}::${solution.finalAnswer}`;
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    setClarifiedMap({});
+    setClarifyErrors({});
+    setClarifyingId(null);
+
+    return () => {
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+    };
+  }, [lensSignature]);
+
   const handleClarifyStep = async (step: LensStep) => {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setClarifyingId(step.id);
     setClarifyErrors((prev) => {
       const next = { ...prev };
@@ -42,18 +60,27 @@ export function LensSolutionView({
           recognizedQuestion: solution.recognizedQuestion,
           stepTitle: step.stepTitle,
           currentLogic: clarifiedMap[step.id] ?? step.whyThisStep,
-        }
+        },
+        undefined,
+        { signal: controller.signal }
       );
 
-      if (!data.clearerLogic) {
+      if (controller.signal.aborted) return;
+      if (!data.clearerLogic || !data.clearerLogic.trim()) {
         throw new Error('Belum bisa menyederhanakan logika langkah ini.');
       }
 
       setClarifiedMap((prev) => ({
         ...prev,
-        [step.id]: data.clearerLogic!,
+        [step.id]: data.clearerLogic!.trim(),
       }));
     } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        return;
+      }
       setClarifyErrors((prev) => ({
         ...prev,
         [step.id]:
@@ -62,7 +89,10 @@ export function LensSolutionView({
             : 'Gagal memuat penjelasan tambahan.',
       }));
     } finally {
-      setClarifyingId(null);
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+        setClarifyingId(null);
+      }
     }
   };
 
@@ -134,7 +164,7 @@ export function LensSolutionView({
         </h3>
 
         <div className="space-y-4">
-          {solution.steps.map((step, index) => {
+          {(solution.steps ?? []).map((step, index) => {
             const clarified = clarifiedMap[step.id];
             const isClarifying = clarifyingId === step.id;
             const errMsg = clarifyErrors[step.id];

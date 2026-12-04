@@ -115,11 +115,20 @@ export function StudyInputPanel({
       const reader = new FileReader();
       reader.onload = () => {
         const text = typeof reader.result === 'string' ? reader.result : '';
+        if (!text.trim()) {
+          setFormError('File .txt ini tampak kosong. Coba pilih catatan lain ya.');
+          e.target.value = '';
+          return;
+        }
         setAttachment({
           fileName: file.name,
           mimeType: 'text/plain',
           textContent: text,
         });
+      };
+      reader.onerror = () => {
+        setFormError('File .txt gagal dibaca dari perangkat. Coba pilih file ulang ya.');
+        e.target.value = '';
       };
       reader.readAsText(file);
     } else {
@@ -127,11 +136,20 @@ export function StudyInputPanel({
       reader.onload = () => {
         const dataUrl = typeof reader.result === 'string' ? reader.result : '';
         const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+        if (!base64 || !base64.trim()) {
+          setFormError('File .pdf belum berhasil dibaca. Coba pilih file ulang ya.');
+          e.target.value = '';
+          return;
+        }
         setAttachment({
           fileName: file.name,
           mimeType: 'application/pdf',
           base64Data: base64,
         });
+      };
+      reader.onerror = () => {
+        setFormError('File .pdf gagal dibaca dari perangkat. Coba pilih file ulang ya.');
+        e.target.value = '';
       };
       reader.readAsDataURL(file);
     }
@@ -202,6 +220,8 @@ export function StudyInputPanel({
 
   const handleSubmitMateri = (e: FormEvent) => {
     e.preventDefault();
+    if (isLoading) return;
+
     const cleanTopic = topic.trim();
     const combinedText = [notesText.trim(), attachment?.textContent?.trim()]
       .filter(Boolean)
@@ -226,6 +246,8 @@ export function StudyInputPanel({
 
   const handleSubmitLens = (e: FormEvent) => {
     e.preventDefault();
+    if (isLoading || isPreparingImage) return;
+
     if (!lensImage) {
       setLensError(
         'Ambil atau unggah foto soal dulu ya supaya aku bisa membacanya dan menjelaskan logikanya.'

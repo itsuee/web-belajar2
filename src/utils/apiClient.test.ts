@@ -178,3 +178,85 @@ test('postStudyApi falls back to /api/study/* when Supabase returns 401 Invalid 
     globalThis.fetch = originalFetch;
   }
 });
+
+test('postStudyApi aborts cleanly with friendly Indonesian timeout message when request hangs', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        const err = new Error('The operation was aborted.');
+        err.name = 'AbortError';
+        reject(err);
+      });
+    })) as typeof fetch;
+
+  try {
+    await assert.rejects(
+      () => postStudyApi('/api/study/generate', { topic: 'Biologi' }, {}, { timeoutMs: 25 }),
+      (err: Error) => {
+        assert.ok(err.message.includes('terlalu lama'));
+        return true;
+      }
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('postStudyApi stops immediately without falling back when external AbortSignal is aborted', async () => {
+  const originalFetch = globalThis.fetch;
+  const calledUrls: string[] = [];
+  const controller = new AbortController();
+
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    calledUrls.push(String(input));
+    return new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        const err = new Error('The operation was aborted.');
+        err.name = 'AbortError';
+        reject(err);
+      });
+      setTimeout(() => controller.abort(), 10);
+    });
+  }) as typeof fetch;
+
+  try {
+    await assert.rejects(
+      () =>
+        postStudyApi(
+          '/api/study/generate',
+          { topic: 'Fisika' },
+          {
+            supabaseUrl: 'https://demo-project.supabase.co',
+            supabasePublishableKey: 'sb_publishable_demo_key',
+          },
+          { signal: controller.signal, timeoutMs: 5000 }
+        ),
+      (err: Error) => err.name === 'AbortError'
+    );
+    assert.deepEqual(calledUrls, [
+      'https://demo-project.supabase.co/functions/v1/study-api/generate',
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('postStudyApi turns raw TypeError network failure into calm Indonesian message', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () => {
+    throw new TypeError('Failed to fetch');
+  }) as typeof fetch;
+
+  try {
+    await assert.rejects(
+      () => postStudyApi('/api/study/generate', { topic: 'Hukum' }, {}),
+      (err: Error) => {
+        assert.ok(err.message.includes('Gagal terhubung ke server AI'));
+        return true;
+      }
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

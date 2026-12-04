@@ -113,97 +113,6 @@ const QUIZ_SET_SCHEMA = {
   required: ['quiz'],
 };
 
-function normalizeReferenceSources(rawRefs: unknown) {
-  if (!Array.isArray(rawRefs)) return [];
-  const results: Array<Record<string, string>> = [];
-  for (let i = 0; i < rawRefs.length; i += 1) {
-    const item = rawRefs[i];
-    if (!item || typeof item !== 'object') continue;
-    const obj = item as Record<string, unknown>;
-    const title = String(obj.title ?? '').trim();
-    const insight = String(obj.insight ?? '').trim();
-    if (!title || !insight) continue;
-    results.push({
-      id: String(obj.id ?? `ref-${i + 1}`).trim() || `ref-${i + 1}`,
-      sourceType: String(obj.sourceType ?? 'Buku').trim() || 'Referensi Lain',
-      title,
-      authorOrPublisher: String(obj.authorOrPublisher ?? 'Sumber Akademik').trim(),
-      insight,
-    });
-  }
-  return results;
-}
-
-function normalizeFlashcards(rawCards: unknown) {
-  if (!Array.isArray(rawCards)) return [];
-  const results: Array<Record<string, string>> = [];
-  for (let i = 0; i < rawCards.length; i += 1) {
-    const item = rawCards[i];
-    if (!item || typeof item !== 'object') continue;
-    const obj = item as Record<string, unknown>;
-    const front = String(obj.front ?? '').trim();
-    const back = String(obj.back ?? '').trim();
-    if (!front || !back) continue;
-    const hint = typeof obj.hint === 'string' && obj.hint.trim() ? obj.hint.trim() : undefined;
-    results.push({
-      id: String(obj.id ?? `fc-${i + 1}`).trim() || `fc-${i + 1}`,
-      front,
-      back,
-      ...(hint ? { hint } : {}),
-    });
-  }
-  return results;
-}
-
-function normalizeQuizQuestions(rawQuiz: unknown, targetCount = 25) {
-  if (!Array.isArray(rawQuiz)) return [];
-  const results: Array<{
-    id: string;
-    type: 'mcq';
-    question: string;
-    options: string[];
-    correctIndex: number;
-    explanation: string;
-  }> = [];
-  const seen = new Set<string>();
-  for (let i = 0; i < rawQuiz.length; i += 1) {
-    const item = rawQuiz[i];
-    if (!item || typeof item !== 'object') continue;
-    const obj = item as Record<string, unknown>;
-    const question = String(obj.question ?? '').trim();
-    if (!question) continue;
-    const dedup = question.toLowerCase().replace(/\s+/g, ' ');
-    if (seen.has(dedup)) continue;
-    const rawOptions = Array.isArray(obj.options)
-      ? obj.options.map((opt) => String(opt ?? '').trim()).filter(Boolean)
-      : [];
-    if (rawOptions.length < 2) continue;
-    while (rawOptions.length < 4) {
-      rawOptions.push(`Pilihan alternatif ${rawOptions.length + 1}`);
-    }
-    const parsedIdx =
-      typeof obj.correctIndex === 'number'
-        ? Math.round(obj.correctIndex)
-        : Number.parseInt(String(obj.correctIndex ?? '0'), 10);
-    const correctIndex =
-      Number.isFinite(parsedIdx) && parsedIdx >= 0 && parsedIdx <= 3 ? parsedIdx : 0;
-    const explanation =
-      String(obj.explanation ?? '').trim() ||
-      `Jawaban yang paling tepat adalah opsi ${String.fromCharCode(65 + correctIndex)}.`;
-    seen.add(dedup);
-    results.push({
-      id: `q-${results.length + 1}`,
-      type: 'mcq',
-      question,
-      options: rawOptions.slice(0, 4),
-      correctIndex,
-      explanation,
-    });
-    if (results.length >= targetCount) break;
-  }
-  return results;
-}
-
 const LENS_SOLUTION_SCHEMA = {
   type: 'OBJECT',
   properties: {
@@ -240,6 +149,325 @@ const LENS_SOLUTION_SCHEMA = {
   ],
 };
 
+function asTrimmedString(value: unknown): string {
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value).trim();
+  }
+  return '';
+}
+
+function findOutermostJsonSlice(text: string): string | null {
+  const firstObj = text.indexOf('{');
+  const firstArr = text.indexOf('[');
+  let start = -1;
+  let openChar = '{';
+  let closeChar = '}';
+
+  if (firstObj !== -1 && (firstArr === -1 || firstObj < firstArr)) {
+    start = firstObj;
+  } else if (firstArr !== -1) {
+    start = firstArr;
+    openChar = '[';
+    closeChar = ']';
+  }
+
+  if (start === -1) return null;
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === openChar) {
+      depth += 1;
+    } else if (ch === closeChar) {
+      depth -= 1;
+      if (depth === 0) {
+        return text.slice(start, i + 1);
+      }
+    }
+  }
+
+  const lastClose = text.lastIndexOf(closeChar);
+  if (lastClose > start) {
+    return text.slice(start, lastClose + 1);
+  }
+  return null;
+}
+
+function extractAndParseJson<T>(
+  rawText: string | undefined,
+  fallbackError: string
+): T {
+  const cleaned = (rawText ?? '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  if (!cleaned) {
+    throw new Error(`EMPTY_MODEL_RESPONSE: ${fallbackError}`);
+  }
+
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    const extracted = findOutermostJsonSlice(cleaned) ?? cleaned;
+    const withoutTrailingCommas = extracted.replace(/,\s*([}\]])/g, '$1');
+    try {
+      return JSON.parse(withoutTrailingCommas) as T;
+    } catch {
+      throw new Error(`MALFORMED_JSON_RESPONSE: ${fallbackError}`);
+    }
+  }
+}
+
+function normalizeReferenceSources(rawRefs: unknown) {
+  if (!Array.isArray(rawRefs)) return [];
+  const results: Array<Record<string, string>> = [];
+  for (let i = 0; i < rawRefs.length; i += 1) {
+    const item = rawRefs[i];
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const title = asTrimmedString(obj.title);
+    const insight = asTrimmedString(obj.insight);
+    if (!title || !insight) continue;
+    results.push({
+      id: asTrimmedString(obj.id) || `ref-${results.length + 1}`,
+      sourceType: asTrimmedString(obj.sourceType) || 'Referensi Lain',
+      title,
+      authorOrPublisher: asTrimmedString(obj.authorOrPublisher) || 'Sumber Akademik',
+      insight,
+    });
+  }
+  return results;
+}
+
+function normalizeLessonSections(rawSections: unknown) {
+  if (!Array.isArray(rawSections)) return [];
+  const results: Array<{
+    id: string;
+    heading: string;
+    paragraphs: string[];
+    analogy?: string;
+    keyTakeaway?: string;
+  }> = [];
+
+  for (let i = 0; i < rawSections.length; i += 1) {
+    const item = rawSections[i];
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const heading = asTrimmedString(obj.heading) || `Bagian ${results.length + 1}`;
+    const rawParas = Array.isArray(obj.paragraphs)
+      ? obj.paragraphs
+      : typeof obj.paragraphs === 'string'
+      ? obj.paragraphs.split(/\n{2,}/)
+      : [];
+    const paragraphs = rawParas.map((p) => asTrimmedString(p)).filter(Boolean);
+    if (paragraphs.length === 0) continue;
+    const analogy = asTrimmedString(obj.analogy);
+    const keyTakeaway = asTrimmedString(obj.keyTakeaway);
+    results.push({
+      id: asTrimmedString(obj.id) || `sec-${results.length + 1}`,
+      heading,
+      paragraphs,
+      ...(analogy ? { analogy } : {}),
+      ...(keyTakeaway ? { keyTakeaway } : {}),
+    });
+  }
+  return results;
+}
+
+function normalizeExamKeyPoints(rawPoints: unknown): string[] {
+  if (!Array.isArray(rawPoints)) return [];
+  return rawPoints.map((p) => asTrimmedString(p)).filter(Boolean);
+}
+
+function normalizeFlashcards(rawCards: unknown) {
+  if (!Array.isArray(rawCards)) return [];
+  const results: Array<Record<string, string>> = [];
+  for (let i = 0; i < rawCards.length; i += 1) {
+    const item = rawCards[i];
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const front = asTrimmedString(obj.front);
+    const back = asTrimmedString(obj.back);
+    if (!front || !back) continue;
+    const hint = asTrimmedString(obj.hint);
+    results.push({
+      id: asTrimmedString(obj.id) || `fc-${results.length + 1}`,
+      front,
+      back,
+      ...(hint ? { hint } : {}),
+    });
+  }
+  return results;
+}
+
+function normalizeQuizQuestions(rawQuiz: unknown, targetCount = 25) {
+  if (!Array.isArray(rawQuiz)) return [];
+  const results: Array<{
+    id: string;
+    type: 'mcq';
+    question: string;
+    options: string[];
+    correctIndex: number;
+    explanation: string;
+  }> = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < rawQuiz.length; i += 1) {
+    const item = rawQuiz[i];
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const question = asTrimmedString(obj.question);
+    if (!question) continue;
+    const dedup = question.toLowerCase().replace(/\s+/g, ' ');
+    if (seen.has(dedup)) continue;
+    const rawOptions = Array.isArray(obj.options)
+      ? obj.options.map((opt) => asTrimmedString(opt)).filter(Boolean)
+      : [];
+    if (rawOptions.length < 2) continue;
+    while (rawOptions.length < 4) {
+      rawOptions.push(`Pilihan alternatif ${rawOptions.length + 1}`);
+    }
+    const parsedIdx =
+      typeof obj.correctIndex === 'number'
+        ? Math.round(obj.correctIndex)
+        : Number.parseInt(asTrimmedString(obj.correctIndex) || '0', 10);
+    const correctIndex =
+      Number.isFinite(parsedIdx) && parsedIdx >= 0 && parsedIdx <= 3 ? parsedIdx : 0;
+    const explanation =
+      asTrimmedString(obj.explanation) ||
+      `Jawaban yang paling tepat adalah opsi ${String.fromCharCode(65 + correctIndex)}.`;
+    seen.add(dedup);
+    results.push({
+      id: `q-${results.length + 1}`,
+      type: 'mcq',
+      question,
+      options: rawOptions.slice(0, 4),
+      correctIndex,
+      explanation,
+    });
+    if (results.length >= targetCount) break;
+  }
+  return results;
+}
+
+function normalizeStudyPackage(
+  raw: unknown,
+  defaults: { topic?: string; focus?: string } = {}
+) {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const sections = normalizeLessonSections(obj.sections);
+  const title =
+    asTrimmedString(obj.title) ||
+    asTrimmedString(defaults.topic) ||
+    asTrimmedString(obj.topic);
+  if (!title || sections.length === 0) return null;
+
+  const topic =
+    asTrimmedString(obj.topic) || asTrimmedString(defaults.topic) || title;
+  const focus = asTrimmedString(obj.focus) || asTrimmedString(defaults.focus);
+  return {
+    topic,
+    ...(focus ? { focus } : {}),
+    title,
+    subjectContext:
+      asTrimmedString(obj.subjectContext) ||
+      'Rangkuman Materi · Buku Teks, Jurnal, & Majalah',
+    introWarm:
+      asTrimmedString(obj.introWarm) ||
+      `Yuk kita pelajari ${title} pelan-pelan dengan bahasa yang santai dan gampang dicerna.`,
+    references: normalizeReferenceSources(obj.references),
+    sections,
+    examKeyPoints: normalizeExamKeyPoints(obj.examKeyPoints),
+    flashcards: normalizeFlashcards(obj.flashcards),
+    quiz: normalizeQuizQuestions(obj.quiz, 25),
+  };
+}
+
+function normalizeLensSolution(raw: unknown) {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const finalAnswer = asTrimmedString(obj.finalAnswer);
+  const rawSteps = Array.isArray(obj.steps) ? obj.steps : [];
+  const steps: Array<{
+    id: string;
+    stepTitle: string;
+    formulaOrWork?: string;
+    whyThisStep: string;
+  }> = [];
+
+  for (let i = 0; i < rawSteps.length; i += 1) {
+    const item = rawSteps[i];
+    if (!item || typeof item !== 'object') continue;
+    const stepObj = item as Record<string, unknown>;
+    const whyThisStep = asTrimmedString(stepObj.whyThisStep);
+    const formulaOrWork = asTrimmedString(stepObj.formulaOrWork);
+    if (!whyThisStep && !formulaOrWork) continue;
+    steps.push({
+      id: asTrimmedString(stepObj.id) || `step-${steps.length + 1}`,
+      stepTitle: asTrimmedString(stepObj.stepTitle) || `Langkah ${steps.length + 1}`,
+      ...(formulaOrWork ? { formulaOrWork } : {}),
+      whyThisStep:
+        whyThisStep || 'Perhatikan perubahan bentuk atau langkah hitungan di atas.',
+    });
+  }
+
+  if (!finalAnswer || steps.length === 0) return null;
+
+  return {
+    subjectTag: asTrimmedString(obj.subjectTag) || 'Lensa Soal · Pembahasan',
+    recognizedQuestion:
+      asTrimmedString(obj.recognizedQuestion) || 'Soal yang terbaca dari foto terlampir.',
+    finalAnswer,
+    bigPictureLogic:
+      asTrimmedString(obj.bigPictureLogic) ||
+      'Mari kita pahami dulu informasi yang diketahui sebelum melangkah ke perhitungannya.',
+    steps,
+    everydayAnalogy:
+      asTrimmedString(obj.everydayAnalogy) ||
+      'Bayangkan setiap langkah seperti menyusun potongan puzzle agar gambaran besarnya langsung terlihat.',
+    commonMistake:
+      asTrimmedString(obj.commonMistake) ||
+      'Periksa kembali satuan, tanda plus/minus, dan pertanyaan akhir yang diminta soal.',
+    studyTopicSuggestion: asTrimmedString(obj.studyTopicSuggestion),
+  };
+}
+
+function isModelCapability400Error(status: number, message: string): boolean {
+  if (status !== 400) return false;
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('json mode') ||
+    lower.includes('response_schema') ||
+    lower.includes('response_mime_type') ||
+    lower.includes('developer instruction') ||
+    lower.includes('system instruction') ||
+    lower.includes('thinking') ||
+    lower.includes('not supported') ||
+    lower.includes('unsupported')
+  );
+}
+
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
@@ -250,43 +478,41 @@ function jsonResponse(data: unknown, status = 200): Response {
   });
 }
 
-function safeParseJson<T>(rawText: string | undefined, fallbackError: string): T {
-  const cleaned = (rawText ?? '')
-    .trim()
-    .replace(/^```json\s*/i, '')
-    .replace(/^```\s*/i, '')
-    .replace(/\s*```$/i, '');
-  if (!cleaned) {
-    throw new Error(fallbackError);
-  }
-  return JSON.parse(cleaned) as T;
-}
-
-async function callGeminiWithFailover(params: {
+async function callGeminiWithFailover<T>(params: {
   apiKey: string;
   contents: unknown;
   responseSchema: Record<string, unknown>;
   requireMultimodalFile?: boolean;
-}): Promise<string> {
+  parseError: string;
+  validate?: (parsed: T) => boolean;
+}): Promise<T> {
   const candidates = params.requireMultimodalFile
     ? FREE_TIER_MODEL_POOL.filter((c) => c.supportsMultimodalFile)
     : FREE_TIER_MODEL_POOL;
 
   let lastMessage = 'Maaf, lagi ada gangguan sebentar saat menyiapkan materi.';
   let lastStatus = 500;
+  let lastKind: 'other' | 'quota' | 'invalid_output' = 'other';
 
   for (const candidate of candidates) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 24000);
+    const isGemma = candidate.id.startsWith('gemma-');
 
     try {
-      const generationConfig: Record<string, unknown> = {
-        responseMimeType: 'application/json',
-        responseSchema: params.responseSchema,
-      };
+      const generationConfig: Record<string, unknown> = isGemma
+        ? {}
+        : {
+            responseMimeType: 'application/json',
+            responseSchema: params.responseSchema,
+          };
       if (candidate.supportsThinkingLow) {
         generationConfig.thinkingConfig = { thinkingLevel: 'LOW' };
       }
+
+      const instructionText = isGemma
+        ? `${PEDAGOGY_SYSTEM_INSTRUCTION}\n\nPENTING: Jawab HANYA dengan objek JSON valid sesuai struktur yang diminta tanpa teks pengantar.`
+        : PEDAGOGY_SYSTEM_INSTRUCTION;
 
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${candidate.id}:generateContent`;
       const upstream = await fetch(endpoint, {
@@ -298,7 +524,7 @@ async function callGeminiWithFailover(params: {
         },
         body: JSON.stringify({
           systemInstruction: {
-            parts: [{ text: PEDAGOGY_SYSTEM_INSTRUCTION }],
+            parts: [{ text: instructionText }],
           },
           contents: Array.isArray(params.contents)
             ? params.contents
@@ -317,6 +543,13 @@ async function callGeminiWithFailover(params: {
       if (!upstream.ok) {
         lastStatus = upstream.status;
         lastMessage = payload.error?.message || `HTTP ${upstream.status}`;
+        if (upstream.status === 429 || lastMessage.includes('RESOURCE_EXHAUSTED')) {
+          lastKind = 'quota';
+          continue;
+        }
+        if (isModelCapability400Error(upstream.status, lastMessage)) {
+          continue;
+        }
         if (upstream.status === 400 || upstream.status === 401 || upstream.status === 403) {
           throw new Error(`AUTH_OR_BAD_REQUEST:${upstream.status}:${lastMessage}`);
         }
@@ -324,13 +557,18 @@ async function callGeminiWithFailover(params: {
       }
 
       const text = payload.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (text) {
-        return text;
+      const parsed = extractAndParseJson<T>(text, params.parseError);
+      if (params.validate && !params.validate(parsed)) {
+        throw new Error(`MALFORMED_JSON_RESPONSE: ${params.parseError}`);
       }
+      return parsed;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.startsWith('AUTH_OR_BAD_REQUEST:')) {
         throw err;
+      }
+      if (msg.includes('MALFORMED_JSON_RESPONSE') || msg.includes('EMPTY_MODEL_RESPONSE')) {
+        lastKind = 'invalid_output';
       }
       lastMessage = msg;
     } finally {
@@ -338,8 +576,11 @@ async function callGeminiWithFailover(params: {
     }
   }
 
-  if (lastStatus === 429 || lastMessage.includes('RESOURCE_EXHAUSTED')) {
+  if (lastKind === 'quota' || lastStatus === 429 || lastMessage.includes('RESOURCE_EXHAUSTED')) {
     throw new Error('QUOTA_EXHAUSTED');
+  }
+  if (lastKind === 'invalid_output') {
+    throw new Error(`INVALID_AI_OUTPUT:${lastMessage}`);
   }
   throw new Error(lastMessage);
 }
@@ -426,32 +667,35 @@ Deno.serve(async (req: Request) => {
       }
       const hasMultimodalFile = Boolean(fileBase64 && fileMimeType);
 
-      const [lessonRaw, quizRaw] = await Promise.all([
-        callGeminiWithFailover({
+      const [lessonGenerated, quizGenerated] = await Promise.all([
+        callGeminiWithFailover<Record<string, unknown>>({
           apiKey,
           contents: { role: 'user', parts: [...attachmentParts, { text: lessonPromptLines }] },
           responseSchema: LESSON_AND_FLASHCARDS_SCHEMA,
           requireMultimodalFile: hasMultimodalFile,
+          parseError: 'Respons materi kosong atau tidak lengkap.',
+          validate: (parsed) =>
+            Boolean(
+              parsed &&
+                typeof parsed.title === 'string' &&
+                parsed.title.trim().length > 0 &&
+                Array.isArray(parsed.sections) &&
+                parsed.sections.length > 0
+            ),
         }),
-        callGeminiWithFailover({
-          apiKey,
-          contents: { role: 'user', parts: [...attachmentParts, { text: quizPromptLines }] },
-          responseSchema: QUIZ_SET_SCHEMA,
-          requireMultimodalFile: hasMultimodalFile,
-        }),
+        new Promise<void>((resolve) => setTimeout(resolve, 300)).then(() =>
+          callGeminiWithFailover<{ quiz?: unknown[] }>({
+            apiKey,
+            contents: { role: 'user', parts: [...attachmentParts, { text: quizPromptLines }] },
+            responseSchema: QUIZ_SET_SCHEMA,
+            requireMultimodalFile: hasMultimodalFile,
+            parseError: 'Respons latihan soal kosong atau tidak lengkap.',
+            validate: (parsed) =>
+              Boolean(parsed && Array.isArray(parsed.quiz) && parsed.quiz.length > 0),
+          })
+        ),
       ]);
 
-      const lessonGenerated = safeParseJson<Record<string, unknown>>(
-        lessonRaw,
-        'Respons materi kosong.'
-      );
-      const quizGenerated = safeParseJson<{ quiz?: unknown[] }>(
-        quizRaw,
-        'Respons latihan soal kosong.'
-      );
-
-      const references = normalizeReferenceSources(lessonGenerated.references);
-      const flashcards = normalizeFlashcards(lessonGenerated.flashcards);
       let quiz = normalizeQuizQuestions(quizGenerated.quiz, 25);
 
       if (quiz.length > 0 && quiz.length < 25) {
@@ -463,12 +707,14 @@ Deno.serve(async (req: Request) => {
           `\nSoal yang sudah ada (jangan diulang):\n${existingStems}`,
         ].join('\n');
         try {
-          const topUpRaw = await callGeminiWithFailover({
+          const topUpParsed = await callGeminiWithFailover<{ quiz?: unknown[] }>({
             apiKey,
             contents: { role: 'user', parts: [{ text: topUpPrompt }] },
             responseSchema: QUIZ_SET_SCHEMA,
+            parseError: 'Respons soal tambahan kosong.',
+            validate: (parsed) =>
+              Boolean(parsed && Array.isArray(parsed.quiz) && parsed.quiz.length > 0),
           });
-          const topUpParsed = safeParseJson<{ quiz?: unknown[] }>(topUpRaw, 'Respons tambahan kosong.');
           quiz = normalizeQuizQuestions(
             [...quiz, ...(Array.isArray(topUpParsed.quiz) ? topUpParsed.quiz : [])],
             25
@@ -478,14 +724,22 @@ Deno.serve(async (req: Request) => {
         }
       }
 
-      return jsonResponse({
-        ...lessonGenerated,
-        references,
-        flashcards,
-        quiz,
-        topic: cleanTopic || fileName || 'Catatan Belajar',
-        focus: cleanFocus || undefined,
-      });
+      const normalized = normalizeStudyPackage(
+        {
+          ...lessonGenerated,
+          quiz,
+        },
+        {
+          topic: cleanTopic || fileName || 'Catatan Belajar',
+          focus: cleanFocus || undefined,
+        }
+      );
+
+      if (!normalized) {
+        throw new Error('INVALID_AI_OUTPUT: Struktur materi belum lengkap.');
+      }
+
+      return jsonResponse(normalized);
     }
 
     if (route === 'analogy') {
@@ -504,7 +758,10 @@ Deno.serve(async (req: Request) => {
         .filter(Boolean)
         .join('\n');
 
-      const rawText = await callGeminiWithFailover({
+      const data = await callGeminiWithFailover<{
+        analogyTitle?: string;
+        analogyText?: string;
+      }>({
         apiKey,
         contents: { role: 'user', parts: [{ text: prompt }] },
         responseSchema: {
@@ -515,8 +772,14 @@ Deno.serve(async (req: Request) => {
           },
           required: ['analogyTitle', 'analogyText'],
         },
+        parseError: 'Gagal membaca analogi.',
+        validate: (parsed) =>
+          Boolean(parsed && typeof parsed.analogyText === 'string' && parsed.analogyText.trim()),
       });
-      return jsonResponse(safeParseJson(rawText, 'Gagal membaca analogi.'));
+      return jsonResponse({
+        analogyTitle: asTrimmedString(data.analogyTitle) || 'Contoh Sehari-hari Lainnya',
+        analogyText: asTrimmedString(data.analogyText),
+      });
     }
 
     if (route === 'simplify') {
@@ -535,7 +798,9 @@ Deno.serve(async (req: Request) => {
         .filter(Boolean)
         .join('\n');
 
-      const rawText = await callGeminiWithFailover({
+      const data = await callGeminiWithFailover<{
+        simplifiedExplanation?: string;
+      }>({
         apiKey,
         contents: { role: 'user', parts: [{ text: prompt }] },
         responseSchema: {
@@ -543,8 +808,17 @@ Deno.serve(async (req: Request) => {
           properties: { simplifiedExplanation: { type: 'STRING' } },
           required: ['simplifiedExplanation'],
         },
+        parseError: 'Gagal menyederhanakan penjelasan.',
+        validate: (parsed) =>
+          Boolean(
+            parsed &&
+              typeof parsed.simplifiedExplanation === 'string' &&
+              parsed.simplifiedExplanation.trim()
+          ),
       });
-      return jsonResponse(safeParseJson(rawText, 'Gagal menyederhanakan penjelasan.'));
+      return jsonResponse({
+        simplifiedExplanation: asTrimmedString(data.simplifiedExplanation),
+      });
     }
 
     if (route === 'evaluate-short') {
@@ -563,7 +837,10 @@ Deno.serve(async (req: Request) => {
         .filter(Boolean)
         .join('\n');
 
-      const rawText = await callGeminiWithFailover({
+      const data = await callGeminiWithFailover<{
+        isUnderstandingStrong?: boolean;
+        supportiveFeedback?: string;
+      }>({
         apiKey,
         contents: { role: 'user', parts: [{ text: prompt }] },
         responseSchema: {
@@ -574,8 +851,18 @@ Deno.serve(async (req: Request) => {
           },
           required: ['isUnderstandingStrong', 'supportiveFeedback'],
         },
+        parseError: 'Gagal mengevaluasi jawaban.',
+        validate: (parsed) =>
+          Boolean(
+            parsed &&
+              typeof parsed.supportiveFeedback === 'string' &&
+              parsed.supportiveFeedback.trim()
+          ),
       });
-      return jsonResponse(safeParseJson(rawText, 'Gagal mengevaluasi jawaban.'));
+      return jsonResponse({
+        isUnderstandingStrong: Boolean(data.isUnderstandingStrong),
+        supportiveFeedback: asTrimmedString(data.supportiveFeedback),
+      });
     }
 
     if (route === 'lens') {
@@ -606,7 +893,7 @@ Deno.serve(async (req: Request) => {
         .filter(Boolean)
         .join('\n');
 
-      const rawText = await callGeminiWithFailover({
+      const rawData = await callGeminiWithFailover<Record<string, unknown>>({
         apiKey,
         contents: {
           role: 'user',
@@ -617,8 +904,15 @@ Deno.serve(async (req: Request) => {
         },
         responseSchema: LENS_SOLUTION_SCHEMA,
         requireMultimodalFile: true,
+        parseError: 'Gagal membaca soal dari gambar.',
+        validate: (parsed) => normalizeLensSolution(parsed) !== null,
       });
-      return jsonResponse(safeParseJson(rawText, 'Gagal membaca soal dari gambar.'));
+
+      const normalized = normalizeLensSolution(rawData);
+      if (!normalized) {
+        throw new Error('INVALID_AI_OUTPUT: Gagal membaca soal dari gambar.');
+      }
+      return jsonResponse(normalized);
     }
 
     if (route === 'lens-clarify') {
@@ -639,7 +933,7 @@ Deno.serve(async (req: Request) => {
         .filter(Boolean)
         .join('\n');
 
-      const rawText = await callGeminiWithFailover({
+      const data = await callGeminiWithFailover<{ clearerLogic?: string }>({
         apiKey,
         contents: { role: 'user', parts: [{ text: prompt }] },
         responseSchema: {
@@ -647,8 +941,13 @@ Deno.serve(async (req: Request) => {
           properties: { clearerLogic: { type: 'STRING' } },
           required: ['clearerLogic'],
         },
+        parseError: 'Gagal menyederhanakan logika langkah ini.',
+        validate: (parsed) =>
+          Boolean(parsed && typeof parsed.clearerLogic === 'string' && parsed.clearerLogic.trim()),
       });
-      return jsonResponse(safeParseJson(rawText, 'Gagal menyederhanakan logika langkah ini.'));
+      return jsonResponse({
+        clearerLogic: asTrimmedString(data.clearerLogic),
+      });
     }
 
     return jsonResponse({ error: 'Endpoint Lensa/Materi tidak ditemukan.' }, 404);
@@ -670,6 +969,15 @@ Deno.serve(async (req: Request) => {
             'Kunci API Gemini belum valid di Supabase Edge Function Secrets.',
         },
         401
+      );
+    }
+    if (msg.startsWith('INVALID_AI_OUTPUT') || msg.includes('MALFORMED_JSON_RESPONSE') || msg.includes('EMPTY_MODEL_RESPONSE')) {
+      return jsonResponse(
+        {
+          error:
+            'Respons AI sempat terpotong atau belum lengkap. Tunggu beberapa detik lalu klik "Coba Lagi" ya.',
+        },
+        500
       );
     }
     return jsonResponse(
