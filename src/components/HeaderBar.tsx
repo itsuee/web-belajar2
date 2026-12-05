@@ -9,7 +9,11 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react';
-import type { PomodoroPhase, UserStudyProfile } from '../types/study';
+import type {
+  PomodoroPhase,
+  StudyMood,
+  UserStudyProfile,
+} from '../types/study';
 import {
   calculateDaysUntilExam,
   FOCUS_DURATION_SECONDS,
@@ -17,12 +21,18 @@ import {
   formatTimerClock,
   getNextPomodoroPhase,
   REST_DURATION_SECONDS,
+  STUDY_MOOD_OPTIONS,
 } from '../utils/studyLogic';
 import { playGentleChime } from '../utils/chime';
 import { PomodoroMusicPlayer } from './PomodoroMusicPlayer';
 
 interface HeaderBarProps {
   profile: UserStudyProfile;
+  mood: StudyMood;
+  onMoodChange: (nextMood: StudyMood) => void;
+  hasUnreadNote?: boolean;
+  pomodoroPhase?: PomodoroPhase;
+  onPomodoroPhaseChange?: (nextPhase: PomodoroPhase) => void;
   onEditProfile: () => void;
   onOpenNoteModal: () => void;
 }
@@ -31,14 +41,30 @@ const EASE_CALM = [0.22, 1, 0.36, 1] as const;
 
 export function HeaderBar({
   profile,
+  mood,
+  onMoodChange,
+  hasUnreadNote = false,
+  pomodoroPhase,
+  onPomodoroPhaseChange,
   onEditProfile,
   onOpenNoteModal,
 }: HeaderBarProps) {
   const daysLeft = calculateDaysUntilExam(profile.examDate);
   const countdownText = formatExamCountdown(daysLeft, profile.examDate);
 
-  const [phase, setPhase] = useState<PomodoroPhase>('focus');
-  const [secondsLeft, setSecondsLeft] = useState(FOCUS_DURATION_SECONDS);
+  const [internalPhase, setInternalPhase] = useState<PomodoroPhase>(
+    pomodoroPhase ?? 'focus'
+  );
+  const phase = pomodoroPhase ?? internalPhase;
+
+  const setPhase = (nextPhase: PomodoroPhase) => {
+    setInternalPhase(nextPhase);
+    onPomodoroPhaseChange?.(nextPhase);
+  };
+
+  const [secondsLeft, setSecondsLeft] = useState(
+    phase === 'focus' ? FOCUS_DURATION_SECONDS : REST_DURATION_SECONDS
+  );
   const [isRunning, setIsRunning] = useState(false);
   const [reminder, setReminder] = useState<string | null>(null);
 
@@ -79,16 +105,20 @@ export function HeaderBar({
     );
   };
 
+  const activeMoodMeta =
+    STUDY_MOOD_OPTIONS.find((item) => item.id === mood) ?? STUDY_MOOD_OPTIONS[0];
+
   return (
     <header className="border-b border-[#EAD8DD] bg-[#FDF7F8]/95">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5 lg:gap-4">
-          {/* Warm Greeting & Countdown */}
-          <div className="min-w-0">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 sm:py-4">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 lg:gap-4">
+          {/* Warm Greeting, Countdown & Daily Mood Selector */}
+          <div className="min-w-0 space-y-1.5">
             <h1 className="font-serif text-xl sm:text-[22px] font-medium text-[#2E2327] leading-snug lg:whitespace-nowrap">
               Semangat belajarnya hari ini, {profile.name}
             </h1>
-            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-[13px] text-[#6E5B61]">
+
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 text-xs sm:text-[13px] text-[#6E5B61]">
               <span
                 className={
                   daysLeft !== null && daysLeft <= 3 && daysLeft >= 0
@@ -110,6 +140,37 @@ export function HeaderBar({
                 <Pencil className="w-3 h-3" aria-hidden="true" />
                 <span>Ubah jadwal</span>
               </button>
+
+              {/* Compact 3-Emoji Daily Mood Toggle */}
+              <div
+                role="group"
+                aria-label="Suasana hati belajar hari ini"
+                title={activeMoodMeta.helperText}
+                data-testid="daily-mood-selector"
+                className="inline-flex flex-wrap items-center gap-1 bg-[#F8ECEF] border border-[#EAD8DD] rounded-full p-0.5 max-w-full"
+              >
+                {STUDY_MOOD_OPTIONS.map((option) => {
+                  const isActive = option.id === mood;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      onClick={() => onMoodChange(option.id)}
+                      aria-pressed={isActive}
+                      title={option.helperText}
+                      data-testid={`mood-option-${option.id}`}
+                      className={`sticker-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium cursor-pointer whitespace-nowrap ${
+                        isActive
+                          ? 'bg-[#FFFBFB] text-[#2E2327] border border-[#B85D74]/45 shadow-xs'
+                          : 'text-[#6E5B61] hover:text-[#2E2327] border border-transparent'
+                      }`}
+                    >
+                      <span aria-hidden="true">{option.emoji}</span>
+                      <span>{option.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
@@ -200,14 +261,25 @@ export function HeaderBar({
               isPomodoroRunning={isRunning}
             />
 
-            {/* Envelope Button: Catatan Kecil */}
+            {/* Envelope Button: Catatan Kecil with Soft Unread Pulsing Dot */}
             <button
               type="button"
               onClick={onOpenNoteModal}
-              className="btn-editorial inline-flex items-center justify-center gap-2 bg-[#FFFBFB] hover:bg-[#F8ECEF] border border-[#EAD8DD] text-[#2E2327] text-xs sm:text-sm font-medium min-h-[44px] px-3.5 py-2 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+              data-testid="catatan-kecil-button"
+              className="relative btn-editorial inline-flex items-center justify-center gap-2 bg-[#FFFBFB] hover:bg-[#F8ECEF] border border-[#EAD8DD] text-[#2E2327] text-xs sm:text-sm font-medium min-h-[42px] px-3.5 py-2 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
             >
               <Mail className="w-4 h-4 text-[#B85D74]" aria-hidden="true" />
               <span>Catatan Kecil</span>
+              {hasUnreadNote && (
+                <span
+                  data-testid="unread-note-dot"
+                  aria-label="Ada catatan kecil yang belum dibaca"
+                  className="absolute -top-1 -right-1 flex h-3 w-3"
+                >
+                  <span className="animate-pulse-soft-dot absolute inline-flex h-full w-full rounded-full bg-[#C97A7E]/60" />
+                  <span className="relative inline-flex rounded-full h-3 w-3 bg-[#B85D74] border-2 border-[#FDF7F8]" />
+                </span>
+              )}
             </button>
           </div>
         </div>
@@ -219,7 +291,7 @@ export function HeaderBar({
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.55, ease: EASE_CALM }}
+              transition={{ duration: 0.48, ease: EASE_CALM }}
               className="overflow-hidden"
             >
               <div className="mt-3 flex items-center justify-between gap-3 bg-[#F8ECEF] border border-[#B85D74]/40 rounded-lg px-4 py-2.5 text-sm text-[#2E2327]">
@@ -245,3 +317,4 @@ export function HeaderBar({
     </header>
   );
 }
+

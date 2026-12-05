@@ -97,6 +97,20 @@ export interface FlashcardDeckState {
 
 export type PomodoroPhase = 'focus' | 'rest';
 
+export type StudyMood = 'semangat' | 'agak_capek' | 'pelan_aja';
+
+export type StudyBuddyMode = 'focus' | 'rest' | 'celebrate';
+
+export interface RecentStudyTopic {
+  id: string;
+  topic: string;
+  title: string;
+  focus?: string;
+  subjectContext?: string;
+  updatedAt: number;
+  isSample?: boolean;
+}
+
 export type StudyTab = 'materi' | 'mindmap' | 'flashcards' | 'quiz' | 'chat';
 
 export type AttachmentKind = 'txt' | 'pdf' | 'pptx' | 'docx' | 'xlsx' | 'csv';

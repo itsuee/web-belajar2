@@ -4,6 +4,8 @@ import type {
   FlashcardItem,
   PomodoroPhase,
   QuizQuestion,
+  RecentStudyTopic,
+  StudyMood,
   UserStudyProfile,
 } from '../types/study';
 import { detectAttachmentKind } from './documentParser.ts';
@@ -309,4 +311,134 @@ export function validateAttachmentFile(file: {
   type: string;
 }): { ok: boolean; kind?: AttachmentKind; error?: string } {
   return detectAttachmentKind(file);
+}
+
+export const STUDY_MOOD_OPTIONS: ReadonlyArray<{
+  id: StudyMood;
+  emoji: string;
+  label: string;
+  helperText: string;
+}> = [
+  {
+    id: 'semangat',
+    emoji: '🌸',
+    label: 'Semangat',
+    helperText: 'Ritme jelas, hangat, dan penuh dorongan positif',
+  },
+  {
+    id: 'agak_capek',
+    emoji: '🥱',
+    label: 'Agak Capek',
+    helperText: 'Penjelasan ekstra lembut dengan jeda napas yang nyaman',
+  },
+  {
+    id: 'pelan_aja',
+    emoji: '🍵',
+    label: 'Pelan-pelan aja',
+    helperText: 'Diurai sangat sabar langkah demi langkah tanpa buru-buru',
+  },
+];
+
+export function parseStudyMood(raw: unknown): StudyMood {
+  if (raw === 'semangat' || raw === 'agak_capek' || raw === 'pelan_aja') {
+    return raw;
+  }
+  return 'semangat';
+}
+
+export function buildMoodPedagogyInstruction(mood: StudyMood): string {
+  switch (mood) {
+    case 'agak_capek':
+      return 'PENYESUAIAN SUASANA HATI PENGGUNA ("Agak Capek"): Hari ini dia sedang sedikit lelah. Gunakan kalimat yang ekstra lembut, menenangkan, dan pendek-pendek agar tidak terasa melelahkan di mata. Hindari membombardir istilah bertumpuk sekaligus, sisipkan pengingat hangat untuk jangan terlalu memaksakan diri, dan beri analogi yang sangat ringan dicerna.';
+    case 'pelan_aja':
+      return 'PENYESUAIAN SUASANA HATI PENGGUNA ("Pelan-pelan aja"): Dia ingin belajar sangat pelan dan bertahap. Uraikan setiap konsep dari fondasi paling dasar dengan sabar tanpa melompat satu langkah pun. Pecah ide besar menjadi langkah-langkah kecil yang jelas, pakai nada paling penuh kesabaran dan kasih sayang, dan yakinkan dia bahwa memahami pelan-pelan itu sangat bagus.';
+    case 'semangat':
+    default:
+      return 'PENYESUAIAN SUASANA HATI PENGGUNA ("Semangat"): Hari ini energinya sedang baik dan siap menyerap materi. Sajikan alur belajar yang mengalir jernih, penuh semangat yang hangat, kaya wawasan, serta tetap santai dan bersahabat.';
+  }
+}
+
+export const MAX_RECENT_STUDY_TOPICS = 4;
+
+export function parseRecentStudyTopics(raw: string | null): RecentStudyTopic[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const results: RecentStudyTopic[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const topic = typeof obj.topic === 'string' ? obj.topic.trim() : '';
+      const title = typeof obj.title === 'string' ? obj.title.trim() : '';
+      if (!topic || !title) continue;
+      results.push({
+        id:
+          typeof obj.id === 'string' && obj.id.trim()
+            ? obj.id.trim()
+            : `recent-${results.length + 1}`,
+        topic,
+        title,
+        ...(typeof obj.focus === 'string' && obj.focus.trim()
+          ? { focus: obj.focus.trim() }
+          : {}),
+        ...(typeof obj.subjectContext === 'string' && obj.subjectContext.trim()
+          ? { subjectContext: obj.subjectContext.trim() }
+          : {}),
+        updatedAt:
+          typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt)
+            ? obj.updatedAt
+            : Date.now(),
+        ...(obj.isSample === true ? { isSample: true } : {}),
+      });
+      if (results.length >= MAX_RECENT_STUDY_TOPICS) break;
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+
+export function addRecentStudyTopic(
+  existing: RecentStudyTopic[],
+  entry: {
+    topic: string;
+    title: string;
+    focus?: string;
+    subjectContext?: string;
+    isSample?: boolean;
+  },
+  now: number = Date.now()
+): RecentStudyTopic[] {
+  const cleanTopic = entry.topic.trim();
+  const cleanTitle = entry.title.trim() || cleanTopic;
+  if (!cleanTopic) return existing;
+
+  const dedupKey = `${cleanTopic.toLowerCase()}::${(entry.focus ?? '')
+    .trim()
+    .toLowerCase()}`;
+
+  const filtered = existing.filter((item) => {
+    if (entry.isSample && item.isSample) {
+      return false;
+    }
+    const itemKey = `${item.topic.toLowerCase()}::${(item.focus ?? '')
+      .trim()
+      .toLowerCase()}`;
+    return itemKey !== dedupKey;
+  });
+
+  const nextItem: RecentStudyTopic = {
+    id: `sticky-${now}-${filtered.length + 1}`,
+    topic: cleanTopic,
+    title: cleanTitle,
+    ...(entry.focus?.trim() ? { focus: entry.focus.trim() } : {}),
+    ...(entry.subjectContext?.trim()
+      ? { subjectContext: entry.subjectContext.trim() }
+      : {}),
+    updatedAt: now,
+    ...(entry.isSample ? { isSample: true } : {}),
+  };
+
+  return [nextItem, ...filtered].slice(0, MAX_RECENT_STUDY_TOPICS);
 }

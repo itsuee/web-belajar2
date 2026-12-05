@@ -14,13 +14,20 @@ import type {
   LensImageAttachment,
   LensSolution,
   NoteAttachment,
+  PomodoroPhase,
+  RecentStudyTopic,
+  StudyBuddyMode,
+  StudyMood,
   StudyPackage,
   StudyTab,
   UserStudyProfile,
 } from './types/study';
 import {
+  addRecentStudyTopic,
   DEFAULT_ENCOURAGEMENT_NOTE,
   getDefaultAutostartProfile,
+  parseRecentStudyTopics,
+  parseStudyMood,
   parseStudyProfile,
   safeGetStorageItem,
   safeSetStorageItem,
@@ -47,10 +54,40 @@ import { PracticeQuizTab } from './components/PracticeQuizTab';
 import { ChatAiPanel } from './components/ChatAiPanel';
 import { LensSolutionView } from './components/LensSolutionView';
 import { EncouragementModal } from './components/EncouragementModal';
+import { CozyStudyBuddy } from './components/CozyStudyBuddy';
 
 const PROFILE_STORAGE_KEY = 'lembar_belajar_profile_v1';
 const NOTE_STORAGE_KEY = 'lembar_belajar_note_v1';
+const NOTE_UNREAD_STORAGE_KEY = 'lembar_belajar_note_unread_v1';
+const MOOD_STORAGE_KEY = 'lembar_belajar_mood_v1';
+const RECENT_TOPICS_STORAGE_KEY = 'lembar_belajar_recent_v1';
+const RECENT_CACHE_STORAGE_KEY = 'lembar_belajar_recent_cache_v1';
 const EASE_CALM = [0.22, 1, 0.36, 1] as const;
+
+const STARTER_RECENT_TOPICS: RecentStudyTopic[] = [
+  {
+    id: 'starter-sel',
+    topic: SAMPLE_STUDY_PACKAGE.topic,
+    title: 'Sel & Organel',
+    subjectContext: 'Biologi Sel',
+    updatedAt: 1,
+    isSample: true,
+  },
+  {
+    id: 'starter-newton',
+    topic: 'Fisika Dasar: Hukum Newton & Gaya Gesek',
+    title: 'Hukum Newton & Gaya Gesek',
+    subjectContext: 'Fisika Dasar',
+    updatedAt: 2,
+  },
+];
+
+const STICKY_NOTE_STYLES = [
+  'bg-[#FDF2F5] border-[#EAC8D3] -rotate-1',
+  'bg-[#F2F7F4] border-[#CADDD3] rotate-1',
+  'bg-[#FCF6EE] border-[#E7D4C0] -rotate-[0.6deg]',
+  'bg-[#F7F1F8] border-[#DEC9E0] rotate-[0.8deg]',
+] as const;
 
 interface GeneratePayload {
   topic: string;
@@ -110,6 +147,26 @@ export default function App() {
       : DEFAULT_ENCOURAGEMENT_NOTE;
   });
   const [isNoteModalOpen, setIsNoteModalOpen] = useState(false);
+  const [hasUnreadNote, setHasUnreadNote] = useState<boolean>(() => {
+    const saved = safeGetStorageItem(NOTE_UNREAD_STORAGE_KEY);
+    return saved !== '0';
+  });
+  const [studyMood, setStudyMood] = useState<StudyMood>(() =>
+    parseStudyMood(safeGetStorageItem(MOOD_STORAGE_KEY))
+  );
+  const [pomodoroPhase, setPomodoroPhase] = useState<PomodoroPhase>('focus');
+  const [isCelebrating, setIsCelebrating] = useState(false);
+  const [recentTopics, setRecentTopics] = useState<RecentStudyTopic[]>(() => {
+    const parsed = parseRecentStudyTopics(
+      safeGetStorageItem(RECENT_TOPICS_STORAGE_KEY)
+    );
+    return parsed.length > 0 ? parsed : STARTER_RECENT_TOPICS;
+  });
+  const [prefillSelection, setPrefillSelection] = useState<{
+    topic: string;
+    focus?: string;
+    nonce: number;
+  } | null>(null);
   const [isAmbientPaused, setIsAmbientPaused] = useState(false);
 
   const [inputMode, setInputMode] = useState<InputWorkspaceMode>('materi');
@@ -135,8 +192,20 @@ export default function App() {
   const activeRequestRef = useRef<AbortController | null>(null);
   const regenCardsAbortRef = useRef<AbortController | null>(null);
   const regenQuizAbortRef = useRef<AbortController | null>(null);
+  const celebrationTimerRef = useRef<number | null>(null);
   const lessonKeyRef = useRef<string>(lessonKey);
   lessonKeyRef.current = lessonKey;
+
+  const triggerCelebration = () => {
+    if (celebrationTimerRef.current !== null) {
+      window.clearTimeout(celebrationTimerRef.current);
+    }
+    setIsCelebrating(true);
+    celebrationTimerRef.current = window.setTimeout(() => {
+      setIsCelebrating(false);
+      celebrationTimerRef.current = null;
+    }, 12_000);
+  };
 
   const cancelRegenerationRequests = () => {
     if (regenCardsAbortRef.current) {
@@ -162,6 +231,9 @@ export default function App() {
   useEffect(() => {
     return () => {
       cancelActiveRequest();
+      if (celebrationTimerRef.current !== null) {
+        window.clearTimeout(celebrationTimerRef.current);
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -177,9 +249,66 @@ export default function App() {
     setIsEditingProfile(false);
   };
 
+  const handleMoodChange = (nextMood: StudyMood) => {
+    setStudyMood(nextMood);
+    safeSetStorageItem(MOOD_STORAGE_KEY, nextMood);
+  };
+
+  const handlePomodoroPhaseChange = (nextPhase: PomodoroPhase) => {
+    setPomodoroPhase(nextPhase);
+    setIsCelebrating(false);
+    if (celebrationTimerRef.current !== null) {
+      window.clearTimeout(celebrationTimerRef.current);
+      celebrationTimerRef.current = null;
+    }
+  };
+
+  const handleOpenNoteModal = () => {
+    setIsNoteModalOpen(true);
+    if (hasUnreadNote) {
+      setHasUnreadNote(false);
+      safeSetStorageItem(NOTE_UNREAD_STORAGE_KEY, '0');
+    }
+  };
+
   const handleSaveNote = (newNote: string) => {
     setEncouragementNote(newNote);
     safeSetStorageItem(NOTE_STORAGE_KEY, newNote);
+  };
+
+  const recordRecentStudy = (pkg: StudyPackage, isSample = false) => {
+    const nextList = addRecentStudyTopic(recentTopics, {
+      topic: pkg.topic || pkg.title,
+      title: pkg.title,
+      focus: pkg.focus,
+      subjectContext: pkg.subjectContext.split('·')[0]?.trim(),
+      isSample,
+    });
+    setRecentTopics(nextList);
+    safeSetStorageItem(RECENT_TOPICS_STORAGE_KEY, JSON.stringify(nextList));
+
+    if (!isSample) {
+      try {
+        const rawCache = safeGetStorageItem(RECENT_CACHE_STORAGE_KEY);
+        const cacheMap = rawCache
+          ? (JSON.parse(rawCache) as Record<string, StudyPackage>)
+          : {};
+        const key = `${(pkg.topic || pkg.title).toLowerCase()}::${(
+          pkg.focus ?? ''
+        ).toLowerCase()}`;
+        const updatedCache: Record<string, StudyPackage> = {
+          [key]: pkg,
+          ...cacheMap,
+        };
+        const trimmedEntries = Object.entries(updatedCache).slice(0, 4);
+        safeSetStorageItem(
+          RECENT_CACHE_STORAGE_KEY,
+          JSON.stringify(Object.fromEntries(trimmedEntries))
+        );
+      } catch {
+        // Ignore storage quota errors cleanly
+      }
+    }
   };
 
   const handleGenerateStudy = async (payload: GeneratePayload) => {
@@ -214,6 +343,7 @@ export default function App() {
           fileBase64: payload.attachment?.base64Data,
           fileMimeType: payload.attachment?.mimeType,
           fileName: payload.attachment?.fileName,
+          mood: studyMood,
         },
         undefined,
         { signal: controller.signal }
@@ -241,6 +371,8 @@ export default function App() {
       setStudyPackage(normalized);
       setLessonKey(`${normalized.title}-${Date.now()}`);
       setActiveTab('materi');
+      recordRecentStudy(normalized, false);
+      triggerCelebration();
     } catch (err) {
       if (
         controller.signal.aborted ||
@@ -286,6 +418,7 @@ export default function App() {
           imageBase64: payload.image.base64Data,
           imageMimeType: payload.image.mimeType,
           extraQuestion: payload.extraQuestion,
+          mood: studyMood,
         },
         undefined,
         { signal: controller.signal }
@@ -308,6 +441,7 @@ export default function App() {
         imagePreviewUrl: payload.image.previewDataUrl,
       });
       setLensKey(`lens-${Date.now()}`);
+      triggerCelebration();
     } catch (err) {
       if (
         controller.signal.aborted ||
@@ -349,6 +483,7 @@ export default function App() {
           focus: studyPackage.focus,
           lessonSummary: buildLessonSummaryText(studyPackage),
           existingFronts: studyPackage.flashcards.map((c) => c.front),
+          mood: studyMood,
         },
         undefined,
         { signal: controller.signal }
@@ -413,6 +548,7 @@ export default function App() {
           focus: studyPackage.focus,
           lessonSummary: buildLessonSummaryText(studyPackage),
           existingQuestions: studyPackage.quiz.map((q) => q.question),
+          mood: studyMood,
         },
         undefined,
         { signal: controller.signal }
@@ -467,6 +603,8 @@ export default function App() {
     setStudyPackage(SAMPLE_STUDY_PACKAGE);
     setLessonKey(`sample-${Date.now()}`);
     setActiveTab('materi');
+    recordRecentStudy(SAMPLE_STUDY_PACKAGE, true);
+    triggerCelebration();
   };
 
   const handleLoadSampleLens = () => {
@@ -477,6 +615,45 @@ export default function App() {
     setStudyPackage(null);
     setLensSolution(SAMPLE_LENS_SOLUTION);
     setLensKey(`sample-lens-${Date.now()}`);
+    triggerCelebration();
+  };
+
+  const handleSelectRecentStickyNote = (entry: RecentStudyTopic) => {
+    if (entry.isSample) {
+      handleLoadSamplePreview();
+      return;
+    }
+    try {
+      const rawCache = safeGetStorageItem(RECENT_CACHE_STORAGE_KEY);
+      if (rawCache) {
+        const cacheMap = JSON.parse(rawCache) as Record<string, StudyPackage>;
+        const key = `${entry.topic.toLowerCase()}::${(
+          entry.focus ?? ''
+        ).toLowerCase()}`;
+        const cachedPkg = cacheMap[key];
+        if (cachedPkg) {
+          cancelActiveRequest();
+          setInputMode('materi');
+          setIsLoading(false);
+          setApiError(null);
+          setLensSolution(null);
+          setStudyPackage(cachedPkg);
+          setLessonKey(`cached-${Date.now()}`);
+          setActiveTab('materi');
+          return;
+        }
+      }
+    } catch {
+      // Fall back cleanly to pre-filling the topic input
+    }
+
+    setInputMode('materi');
+    setApiError(null);
+    setPrefillSelection({
+      topic: entry.topic,
+      focus: entry.focus,
+      nonce: Date.now(),
+    });
   };
 
   if (!profile || isEditingProfile) {
@@ -514,6 +691,12 @@ export default function App() {
       ]
     : [];
 
+  const buddyMode: StudyBuddyMode = isCelebrating
+    ? 'celebrate'
+    : pomodoroPhase === 'rest'
+    ? 'rest'
+    : 'focus';
+
   return (
     <div
       data-ambient-paused={isAmbientPaused ? 'true' : 'false'}
@@ -528,19 +711,24 @@ export default function App() {
       <div className="relative z-10 flex-1 flex flex-col min-w-0">
         <HeaderBar
           profile={profile}
+          mood={studyMood}
+          onMoodChange={handleMoodChange}
+          hasUnreadNote={hasUnreadNote}
+          pomodoroPhase={pomodoroPhase}
+          onPomodoroPhaseChange={handlePomodoroPhaseChange}
           onEditProfile={() => setIsEditingProfile(true)}
-          onOpenNoteModal={() => setIsNoteModalOpen(true)}
+          onOpenNoteModal={handleOpenNoteModal}
         />
 
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex-1 w-full max-w-4xl mx-auto px-3.5 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-6 sm:space-y-8 focus:outline-none min-w-0"
+          className="flex-1 w-full max-w-4xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-5 focus:outline-none min-w-0"
         >
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.65, ease: EASE_CALM }}
+            transition={{ duration: 0.55, ease: EASE_CALM }}
           >
             <StudyInputPanel
               mode={inputMode}
@@ -549,6 +737,7 @@ export default function App() {
                 setApiError(null);
               }}
               isLoading={isLoading}
+              prefillSelection={prefillSelection}
               onGenerate={handleGenerateStudy}
               onSolveLens={handleSolveLens}
               onLoadSamplePreview={handleLoadSamplePreview}
@@ -567,7 +756,7 @@ export default function App() {
                 exit={{ opacity: 0, y: 8 }}
                 transition={{ duration: 0.45, ease: EASE_CALM }}
                 role="alert"
-                className="bg-[#F8ECEF] border border-[#C97A7E]/60 rounded-xl p-6 text-sm text-[#2E2327]"
+                className="bg-[#F8ECEF] border border-[#C97A7E]/60 rounded-xl p-5 text-sm text-[#2E2327]"
               >
                 <p className="font-medium text-[#A14D63]">
                   Sebentar, ada kendala kecil:
@@ -610,9 +799,9 @@ export default function App() {
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 8 }}
-                transition={{ duration: 0.55, ease: EASE_CALM }}
+                transition={{ duration: 0.5, ease: EASE_CALM }}
               >
-                <ChatAiPanel studyPackage={studyPackage} />
+                <ChatAiPanel studyPackage={studyPackage} mood={studyMood} />
               </motion.div>
             ) : lensSolution ? (
               <motion.div
@@ -620,10 +809,11 @@ export default function App() {
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 8 }}
-                transition={{ duration: 0.6, ease: EASE_CALM }}
+                transition={{ duration: 0.52, ease: EASE_CALM }}
               >
                 <LensSolutionView
                   solution={lensSolution}
+                  mood={studyMood}
                   onPracticeTopic={(suggestedTopic) =>
                     void handleGenerateStudy({ topic: suggestedTopic })
                   }
@@ -635,9 +825,21 @@ export default function App() {
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 8 }}
-                transition={{ duration: 0.6, ease: EASE_CALM }}
-                className="space-y-6"
+                transition={{ duration: 0.52, ease: EASE_CALM }}
+                className="space-y-5"
               >
+                {/* Compact Cozy Study Companion Strip */}
+                <div className="flex flex-wrap items-center justify-between gap-3 bg-[#FFFBFB] border border-[#EAD8DD] rounded-xl px-4 py-2.5">
+                  <CozyStudyBuddy mode={buddyMode} compact />
+                  <button
+                    type="button"
+                    onClick={() => setStudyPackage(null)}
+                    className="btn-editorial text-xs font-medium text-[#6E5B61] hover:text-[#2E2327] underline underline-offset-4 decoration-[#EAD8DD] hover:decoration-[#B85D74] cursor-pointer"
+                  >
+                    Tutup materi &amp; kembali ke meja belajar
+                  </button>
+                </div>
+
                 {/* Five-Tab Navigation with Shared-Layout Underline */}
                 <div
                   role="tablist"
@@ -689,9 +891,12 @@ export default function App() {
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: 6 }}
-                      transition={{ duration: 0.48, ease: EASE_CALM }}
+                      transition={{ duration: 0.44, ease: EASE_CALM }}
                     >
-                      <LessonSummaryTab studyPackage={studyPackage} />
+                      <LessonSummaryTab
+                        studyPackage={studyPackage}
+                        mood={studyMood}
+                      />
                     </motion.div>
                   )}
 
@@ -702,7 +907,7 @@ export default function App() {
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: 6 }}
-                      transition={{ duration: 0.48, ease: EASE_CALM }}
+                      transition={{ duration: 0.44, ease: EASE_CALM }}
                     >
                       <MindmapTab
                         mindmap={
@@ -725,7 +930,7 @@ export default function App() {
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: 6 }}
-                      transition={{ duration: 0.48, ease: EASE_CALM }}
+                      transition={{ duration: 0.44, ease: EASE_CALM }}
                     >
                       <FlashcardsTab
                         cards={studyPackage.flashcards}
@@ -745,14 +950,16 @@ export default function App() {
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: 6 }}
-                      transition={{ duration: 0.48, ease: EASE_CALM }}
+                      transition={{ duration: 0.44, ease: EASE_CALM }}
                     >
                       <PracticeQuizTab
                         topic={studyPackage.title || studyPackage.topic}
                         questions={studyPackage.quiz}
                         lessonKey={lessonKey}
+                        mood={studyMood}
                         onRegenerateQuiz={() => void handleRegenerateQuiz()}
                         isRegeneratingQuiz={isRegeneratingQuiz}
+                        onQuizComplete={() => triggerCelebration()}
                       />
                     </motion.div>
                   )}
@@ -764,67 +971,95 @@ export default function App() {
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: 6 }}
-                      transition={{ duration: 0.48, ease: EASE_CALM }}
+                      transition={{ duration: 0.44, ease: EASE_CALM }}
                     >
-                      <ChatAiPanel studyPackage={studyPackage} />
+                      <ChatAiPanel studyPackage={studyPackage} mood={studyMood} />
                     </motion.div>
                   )}
                 </AnimatePresence>
               </motion.div>
             ) : (
-              /* Quiet Empty State with Gentle Swaying Rose Bookmark Motif */
+              /* Compact Cozy Empty-State Desk with Interactive Study Buddy + Recent Sticky Notes */
               <motion.div
                 key="empty-state"
-                initial={{ opacity: 0, y: 10 }}
+                data-testid="cozy-bottom-desk"
+                initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 6 }}
-                transition={{ duration: 0.65, ease: EASE_CALM }}
-                className="border border-dashed border-[#EAD8DD] bg-[#FFFBFB]/75 rounded-xl p-8 sm:p-10 text-center space-y-3"
+                transition={{ duration: 0.5, ease: EASE_CALM }}
+                className="border border-dashed border-[#EAD8DD] bg-[#FFFBFB]/85 rounded-xl p-4 sm:p-5 space-y-4"
               >
-                <div className="flex justify-center pb-1" aria-hidden="true">
-                  <svg
-                    viewBox="0 0 64 64"
-                    className="animate-slow-sway w-11 h-11 text-[#B85D74]"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M32 52V24" />
-                    <path
-                      d="M32 36c-7 0-12-4.5-12-10.5 6 0 11 4.2 12 10.5Z"
-                      fill="#F8ECEF"
-                    />
-                    <path
-                      d="M32 31c7 0 12-4.5 12-10.5-6 0-11 4.2-12 10.5Z"
-                      fill="#F8ECEF"
-                    />
-                    <path
-                      d="M32 24c-5.5 0-9-4.5-9-9.5 4.2 1.2 7 3.8 9 7.2 2-3.4 4.8-6 9-7.2 0 5-3.5 9.5-9 9.5Z"
-                      fill="#F3D9E0"
-                    />
-                  </svg>
+                <div className="flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left">
+                  <div className="shrink-0">
+                    <CozyStudyBuddy mode={buddyMode} showLabel={false} />
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <h3 className="font-serif text-lg sm:text-xl text-[#2E2327]">
+                      Meja belajarmu siap menemani
+                    </h3>
+                    <p className="text-xs sm:text-[13.5px] text-[#6E5B61] leading-relaxed">
+                      {inputMode === 'lensa'
+                        ? 'Ambil foto soal atau tempel tangkapan layar di atas untuk mendapat jawaban lengkap beserta alur logika.'
+                        : buddyMode === 'rest'
+                        ? 'Lagi mode Istirahat—tarik napas dulu ya, teh hangat siap menemani sebelum lanjut belajar.'
+                        : buddyMode === 'celebrate'
+                        ? 'Keren sekali! Satu target belajarmu tuntas—klik topik baru atau lanjutkan catatan di bawah.'
+                        : 'Ketik topik, tempel link YouTube, atau unggah materi PPTX, Word, Excel, dan PDF di atas untuk mulai.'}
+                    </p>
+                  </div>
                 </div>
-                <h3 className="font-serif text-xl text-[#2E2327]">
-                  Meja belajarmu siap menemani
-                </h3>
-                <p className="text-sm text-[#6E5B61] max-w-md mx-auto leading-relaxed">
-                  {inputMode === 'lensa'
-                    ? 'Ambil foto soal atau tempel tangkapan layar di atas untuk mendapat jawaban lengkap beserta alur logika yang mudah dipahami.'
-                    : 'Ketik judul buku, tempel link YouTube, atau unggah materi PPTX, Word, Excel, dan PDF di atas untuk membaca ringkasan, peta konsep, kartu hafalan, dan latihan soal.'}
-                </p>
+
+                {/* Clickable Pastel Sticky-Note Cards for Recently Studied Topics */}
+                {recentTopics.length > 0 && (
+                  <div
+                    data-testid="recent-sticky-notes"
+                    className="pt-3 border-t border-[#EAD8DD]/75 space-y-2"
+                  >
+                    <p className="text-[11px] font-medium tracking-wide text-[#6E5B61]">
+                      Catatan tempel topik terakhir:
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                      {recentTopics.map((entry, idx) => (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          onClick={() => handleSelectRecentStickyNote(entry)}
+                          data-testid="recent-sticky-note-card"
+                          className={`sticky-note-card relative text-left rounded-lg border px-3 py-2.5 cursor-pointer transition-colors ${
+                            STICKY_NOTE_STYLES[idx % STICKY_NOTE_STYLES.length]
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="block w-7 h-1.5 rounded-full bg-[#E5C1CC]/80 mb-1.5"
+                          />
+                          <p className="text-xs font-semibold text-[#2E2327] line-clamp-1">
+                            {entry.title}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-[#6E5B61] truncate">
+                            {entry.subjectContext
+                              ? entry.subjectContext
+                              : entry.isSample
+                              ? 'Contoh rangkuman siap buka'
+                              : 'Klik untuk buka lagi'}
+                          </p>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </motion.div>
             )}
           </AnimatePresence>
         </main>
 
-        <footer className="max-w-4xl w-full mx-auto px-4 sm:px-6 lg:px-8 pb-6 pt-2 flex items-center justify-end">
+        <footer className="max-w-4xl w-full mx-auto px-4 sm:px-6 lg:px-8 pb-4 pt-1 flex items-center justify-end">
           <button
             type="button"
             onClick={() => setIsAmbientPaused((prev) => !prev)}
             aria-pressed={isAmbientPaused}
-            className="btn-editorial inline-flex items-center gap-1.5 text-xs text-[#6E5B61] hover:text-[#2E2327] min-h-[40px] px-3 py-1.5 rounded-lg cursor-pointer"
+            className="btn-editorial inline-flex items-center gap-1.5 text-xs text-[#6E5B61] hover:text-[#2E2327] min-h-[38px] px-3 py-1 rounded-lg cursor-pointer"
           >
             {isAmbientPaused ? (
               <>

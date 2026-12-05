@@ -10,17 +10,20 @@ import {
   RotateCcw,
   Send,
 } from 'lucide-react';
-import type { QuizQuestion } from '../types/study';
+import type { QuizQuestion, StudyMood } from '../types/study';
 import { postStudyApi } from '../utils/apiClient';
 import { calculateQuizScore, lockMcqSelection } from '../utils/studyLogic';
+import { CozyStudyBuddy } from './CozyStudyBuddy';
 import { MathText } from './MathText';
 
 interface PracticeQuizTabProps {
   topic: string;
   questions: QuizQuestion[];
   lessonKey: string;
+  mood?: StudyMood;
   onRegenerateQuiz?: () => void;
   isRegeneratingQuiz?: boolean;
+  onQuizComplete?: (scoreOutOf100: number) => void;
 }
 
 interface ShortFeedback {
@@ -37,8 +40,10 @@ export function PracticeQuizTab({
   topic,
   questions,
   lessonKey,
+  mood = 'semangat',
   onRegenerateQuiz,
   isRegeneratingQuiz = false,
+  onQuizComplete,
 }: PracticeQuizTabProps) {
   const [mcqSelections, setMcqSelections] = useState<Record<string, number>>(
     {}
@@ -59,6 +64,7 @@ export function PracticeQuizTab({
   );
   const [filterMode, setFilterMode] = useState<QuizFilterMode>('all');
   const activeControllersRef = useRef<Set<AbortController>>(new Set());
+  const notifiedCompleteRef = useRef(false);
 
   const cancelQuizRequests = () => {
     for (const controller of activeControllersRef.current) {
@@ -69,6 +75,7 @@ export function PracticeQuizTab({
 
   const resetQuiz = () => {
     cancelQuizRequests();
+    notifiedCompleteRef.current = false;
     setMcqSelections({});
     setShortDrafts({});
     setShortFeedbacks({});
@@ -124,6 +131,7 @@ export function PracticeQuizTab({
           question: q.question,
           sampleAnswer: q.sampleAnswer,
           userAnswer: draft,
+          mood,
         },
         undefined,
         { signal: controller.signal }
@@ -188,6 +196,7 @@ export function PracticeQuizTab({
           question: q.question,
           correctAnswer: correctAnswerText,
           previousExplanation: simplifiedMap[q.id] ?? q.explanation,
+          mood,
         },
         undefined,
         { signal: controller.signal }
@@ -234,6 +243,13 @@ export function PracticeQuizTab({
     shortUnderstandingMap,
   });
 
+  useEffect(() => {
+    if (score.isComplete && !notifiedCompleteRef.current) {
+      notifiedCompleteRef.current = true;
+      onQuizComplete?.(score.scoreOutOf100);
+    }
+  }, [score.isComplete, score.scoreOutOf100, onQuizComplete]);
+
   const unansweredCount = Math.max(0, score.totalQuestions - score.answeredCount);
   const progressPercent =
     score.totalQuestions > 0
@@ -270,23 +286,28 @@ export function PracticeQuizTab({
       }`}
     >
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[#4F7365]">
-            <Award className="w-4 h-4" aria-hidden="true" />
-            <span>Hasil Akhir Latihan Soal</span>
+        <div className="flex items-start gap-3.5">
+          <div className="hidden xs:block sm:block shrink-0">
+            <CozyStudyBuddy mode="celebrate" compact showLabel={false} />
           </div>
-          <h3 className="font-serif text-2xl sm:text-3xl font-medium text-[#2E2327]">
-            {score.isPerfect
-              ? 'Sempurna! Semua Soal Benar!'
-              : score.scoreOutOf100 >= 80
-              ? 'Hasil yang sangat bagus!'
-              : 'Latihan selesai, langkah yang mantap!'}
-          </h3>
-          <p className="text-sm text-[#6E5B61] max-w-xl leading-relaxed">
-            {score.isPerfect
-              ? `Selamat! Kamu berhasil menjawab benar semua ${score.totalQuestions} dari ${score.totalQuestions} soal dengan nilai sempurna 100.`
-              : `Kamu menjawab tepat ${score.correctCount} dari ${score.totalQuestions} soal (${score.wrongCount} soal perlu ditinjau ulang). Baca lagi penjelasan di nomor yang masih meleset ya.`}
-          </p>
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[#4F7365]">
+              <Award className="w-4 h-4" aria-hidden="true" />
+              <span>Hasil Akhir Latihan Soal</span>
+            </div>
+            <h3 className="font-serif text-2xl sm:text-3xl font-medium text-[#2E2327]">
+              {score.isPerfect
+                ? 'Sempurna! Semua Soal Benar!'
+                : score.scoreOutOf100 >= 80
+                ? 'Hasil yang sangat bagus!'
+                : 'Latihan selesai, langkah yang mantap!'}
+            </h3>
+            <p className="text-sm text-[#6E5B61] max-w-xl leading-relaxed">
+              {score.isPerfect
+                ? `Selamat! Kamu berhasil menjawab benar semua ${score.totalQuestions} dari ${score.totalQuestions} soal dengan nilai sempurna 100.`
+                : `Kamu menjawab tepat ${score.correctCount} dari ${score.totalQuestions} soal (${score.wrongCount} soal perlu ditinjau ulang). Baca lagi penjelasan di nomor yang masih meleset ya.`}
+            </p>
+          </div>
         </div>
 
         <div className="bg-[#FDF7F8] border border-[#EAD8DD] rounded-xl px-6 py-4 text-center shrink-0">

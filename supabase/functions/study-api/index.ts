@@ -19,6 +19,16 @@ ATURAN BAHASA & PEDAGOGI (WAJIB DITAATI):
 5. Nada bicaramu harus selalu menenangkan, menyemangati, dan tidak pernah menggurui atau meremehkan.
 6. Jangan pernah menambahkan ikon emoji robot atau format markdown rumit di dalam field JSON polos. Khusus untuk rumus matematika, fisika, atau kimia, boleh gunakan notasi LaTeX singkat dengan pembatas '$...$' atau '$$...$$' agar tampil rapi.`;
 
+function buildSystemInstructionWithMood(rawMood: unknown): string {
+  if (rawMood === 'agak_capek') {
+    return `${PEDAGOGY_SYSTEM_INSTRUCTION}\n\nPENYESUAIAN SUASANA HATI PENGGUNA ("Agak Capek"): Hari ini dia sedang sedikit lelah. Gunakan kalimat yang ekstra lembut, menenangkan, dan pendek-pendek agar tidak terasa melelahkan di mata. Hindari membombardir istilah bertumpuk sekaligus dan sisipkan pengingat hangat untuk jangan terlalu memaksakan diri.`;
+  }
+  if (rawMood === 'pelan_aja') {
+    return `${PEDAGOGY_SYSTEM_INSTRUCTION}\n\nPENYESUAIAN SUASANA HATI PENGGUNA ("Pelan-pelan aja"): Dia ingin belajar sangat pelan dan bertahap. Uraikan setiap konsep dari fondasi paling dasar dengan sabar tanpa melompat satu langkah pun dan pecah ide besar menjadi langkah kecil yang jelas.`;
+  }
+  return `${PEDAGOGY_SYSTEM_INSTRUCTION}\n\nPENYESUAIAN SUASANA HATI PENGGUNA ("Semangat"): Hari ini energinya sedang baik. Sajikan alur belajar yang mengalir jernih, penuh semangat hangat, dan tetap bersahabat.`;
+}
+
 const FREE_TIER_MODEL_POOL = [
   { id: 'gemini-4-hydrogen', supportsThinkingLow: true, supportsMultimodalFile: true },
   { id: 'gemini-3.5-flash-lite', supportsThinkingLow: false, supportsMultimodalFile: true },
@@ -625,6 +635,7 @@ function jsonResponse(data: unknown, status = 200): Response {
 async function callGeminiWithFailover<T>(params: {
   apiKey: string;
   contents: unknown;
+  mood?: unknown;
   responseSchema: Record<string, unknown>;
   requireMultimodalFile?: boolean;
   parseError: string;
@@ -654,9 +665,10 @@ async function callGeminiWithFailover<T>(params: {
         generationConfig.thinkingConfig = { thinkingLevel: 'LOW' };
       }
 
+      const baseInstruction = buildSystemInstructionWithMood(params.mood);
       const instructionText = isGemma
-        ? `${PEDAGOGY_SYSTEM_INSTRUCTION}\n\nPENTING: Jawab HANYA dengan objek JSON valid sesuai struktur yang diminta tanpa teks pengantar.`
-        : PEDAGOGY_SYSTEM_INSTRUCTION;
+        ? `${baseInstruction}\n\nPENTING: Jawab HANYA dengan objek JSON valid sesuai struktur yang diminta tanpa teks pengantar.`
+        : baseInstruction;
 
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${candidate.id}:generateContent`;
       const upstream = await fetch(endpoint, {
@@ -890,6 +902,7 @@ Deno.serve(async (req: Request) => {
       const [lessonGenerated, quizGenerated] = await Promise.all([
         callGeminiWithFailover<Record<string, unknown>>({
           apiKey,
+          mood: body.mood,
           contents: { role: 'user', parts: [...attachmentParts, { text: lessonPromptLines }] },
           responseSchema: LESSON_AND_FLASHCARDS_SCHEMA,
           requireMultimodalFile: hasMultimodalFile,
@@ -906,6 +919,7 @@ Deno.serve(async (req: Request) => {
         new Promise<void>((resolve) => setTimeout(resolve, 300)).then(() =>
           callGeminiWithFailover<{ quiz?: unknown[] }>({
             apiKey,
+            mood: body.mood,
             contents: { role: 'user', parts: [...attachmentParts, { text: quizPromptLines }] },
             responseSchema: QUIZ_SET_SCHEMA,
             requireMultimodalFile: hasMultimodalFile,
@@ -929,6 +943,7 @@ Deno.serve(async (req: Request) => {
         try {
           const topUpParsed = await callGeminiWithFailover<{ quiz?: unknown[] }>({
             apiKey,
+            mood: body.mood,
             contents: { role: 'user', parts: [{ text: topUpPrompt }] },
             responseSchema: QUIZ_SET_SCHEMA,
             parseError: 'Respons soal tambahan kosong.',
@@ -983,6 +998,7 @@ Deno.serve(async (req: Request) => {
         analogyText?: string;
       }>({
         apiKey,
+        mood: body.mood,
         contents: { role: 'user', parts: [{ text: prompt }] },
         responseSchema: {
           type: 'OBJECT',
@@ -1022,6 +1038,7 @@ Deno.serve(async (req: Request) => {
         simplifiedExplanation?: string;
       }>({
         apiKey,
+        mood: body.mood,
         contents: { role: 'user', parts: [{ text: prompt }] },
         responseSchema: {
           type: 'OBJECT',
@@ -1062,6 +1079,7 @@ Deno.serve(async (req: Request) => {
         supportiveFeedback?: string;
       }>({
         apiKey,
+        mood: body.mood,
         contents: { role: 'user', parts: [{ text: prompt }] },
         responseSchema: {
           type: 'OBJECT',
@@ -1115,6 +1133,7 @@ Deno.serve(async (req: Request) => {
 
       const rawData = await callGeminiWithFailover<Record<string, unknown>>({
         apiKey,
+        mood: body.mood,
         contents: {
           role: 'user',
           parts: [
@@ -1155,6 +1174,7 @@ Deno.serve(async (req: Request) => {
 
       const data = await callGeminiWithFailover<{ clearerLogic?: string }>({
         apiKey,
+        mood: body.mood,
         contents: { role: 'user', parts: [{ text: prompt }] },
         responseSchema: {
           type: 'OBJECT',
@@ -1204,6 +1224,7 @@ Deno.serve(async (req: Request) => {
 
       const data = await callGeminiWithFailover<{ reply?: string; suggestions?: string[] }>({
         apiKey,
+        mood: body.mood,
         contents: { role: 'user', parts: [{ text: prompt }] },
         responseSchema: {
           type: 'OBJECT',
@@ -1238,6 +1259,7 @@ Deno.serve(async (req: Request) => {
         .join('\n');
       const data = await callGeminiWithFailover<{ flashcards?: unknown[] }>({
         apiKey,
+        mood: body.mood,
         contents: { role: 'user', parts: [{ text: prompt }] },
         responseSchema: {
           type: 'OBJECT',
@@ -1266,6 +1288,7 @@ Deno.serve(async (req: Request) => {
         .join('\n');
       const data = await callGeminiWithFailover<{ quiz?: unknown[] }>({
         apiKey,
+        mood: body.mood,
         contents: { role: 'user', parts: [{ text: prompt }] },
         responseSchema: QUIZ_SET_SCHEMA,
         parseError: 'Gagal membuat ulang latihan soal.',

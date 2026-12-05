@@ -65,15 +65,23 @@ export function EncouragementModal({
             className="fixed inset-0 bg-[#2E2327]/35"
           />
 
-          {/* Unhurried Paper-Rise Letter Card */}
+          {/* Unhurried Paper-Rise Stationery Letter Card */}
           <motion.div
             initial={{ opacity: 0, scale: 0.97, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: 10 }}
-            transition={{ duration: 0.58, ease: EASE_CALM }}
-            className="relative z-10 w-full max-w-lg bg-[#FDF7F8] border border-[#EAD8DD] rounded-xl p-6 sm:p-9"
+            transition={{ duration: 0.52, ease: EASE_CALM }}
+            data-testid="catatan-kecil-card"
+            className="relative z-10 w-full max-w-lg bg-[#FDF7F8] border border-[#EAD8DD] rounded-xl p-6 sm:p-8 shadow-lg/5"
           >
-            <div className="flex items-start justify-between gap-4 pb-4 border-b border-[#EAD8DD]">
+            {/* Pastel Washi-Tape Graphic at Top */}
+            <div
+              aria-hidden="true"
+              data-testid="washi-tape-graphic"
+              className="washi-tape-strip pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 -rotate-2 w-28 h-6 rounded-[3px] border border-[#E6B8C5]/75 opacity-95"
+            />
+
+            <div className="flex items-start justify-between gap-4 pb-3.5 pt-1 border-b border-[#EAD8DD]">
               <div className="flex items-center gap-2.5">
                 <Mail
                   className="w-4 h-4 text-[#B85D74]"
@@ -111,7 +119,7 @@ export function EncouragementModal({
                     rows={6}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
-                    className="w-full bg-[#F8ECEF] border border-[#EAD8DD] rounded-lg px-4 py-3 font-serif text-base leading-relaxed text-[#2E2327] focus:border-[#B85D74] transition-colors duration-250"
+                    className="w-full paper-lined border border-[#EAD8DD] rounded-lg px-5 py-3 font-serif text-base leading-[30px] text-[#2E2327] focus:border-[#B85D74] transition-colors duration-250"
                     autoFocus
                   />
                 </div>
@@ -135,9 +143,14 @@ export function EncouragementModal({
                 </div>
               </form>
             ) : (
-              <div className="mt-6 space-y-6">
-                <div className="bg-[#F8ECEF] border border-[#EAD8DD] rounded-xl p-6">
-                  <p className="font-serif text-[17px] sm:text-lg leading-[1.8] text-[#2E2327] whitespace-pre-line">
+              <div className="mt-5 space-y-5">
+                <div className="relative paper-lined border border-[#EAD8DD] rounded-xl pl-8 pr-5 py-5 overflow-hidden">
+                  {/* Soft vertical notebook margin line */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-0 bottom-0 left-5 w-px bg-[#E3B4C2]/65"
+                  />
+                  <p className="relative font-serif text-[17px] leading-[30px] text-[#2E2327] whitespace-pre-line">
                     {noteText}
                   </p>
                 </div>
@@ -168,3 +181,4 @@ export function EncouragementModal({
     </AnimatePresence>
   );
 }
+

@@ -7,17 +7,18 @@ import {
 } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { MessageCircle, RotateCcw, Send } from 'lucide-react';
-import type { ChatMessage, StudyPackage } from '../types/study';
+import type { ChatMessage, StudyMood, StudyPackage } from '../types/study';
 import { postStudyApi } from '../utils/apiClient';
 import { MathText } from './MathText';
 
 interface ChatAiPanelProps {
   studyPackage?: StudyPackage | null;
+  mood?: StudyMood;
 }
 
 const EASE_CALM = [0.22, 1, 0.36, 1] as const;
 
-export function ChatAiPanel({ studyPackage }: ChatAiPanelProps) {
+export function ChatAiPanel({ studyPackage, mood = 'semangat' }: ChatAiPanelProps) {
   const contextKey = studyPackage
     ? `lesson-${studyPackage.title}`
     : 'standalone-chat';
@@ -131,6 +132,7 @@ export function ChatAiPanel({ studyPackage }: ChatAiPanelProps) {
             .slice(-6)
             .map((m) => ({ role: m.role, text: m.text })),
           lessonContext,
+          mood,
         },
         undefined,
         { signal: controller.signal }

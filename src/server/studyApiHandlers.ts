@@ -20,6 +20,10 @@ import {
   decodeXmlEntities,
   parseYouTubeUrlStrict,
 } from '../utils/documentParser.ts';
+import {
+  buildMoodPedagogyInstruction,
+  parseStudyMood,
+} from '../utils/studyLogic.ts';
 import type { YouTubeSourceInfo } from '../types/study.ts';
 
 export {
@@ -113,6 +117,11 @@ ATURAN BAHASA & PEDAGOGI (WAJIB DITAATI):
 4. Jika pengguna melampirkan catatan pribadi atau file materi, gabungkan dan perkaya catatan tersebut bersama wawasan lintas buku, jurnal, dan majalah yang akurat.
 5. Nada bicaramu harus selalu menenangkan, menyemangati, dan tidak pernah menggurui atau meremehkan.
 6. Jangan pernah menambahkan ikon emoji robot, bintang/kilau berlebihan, atau format markdown rumit (seperti heading # atau tabel markdown) di dalam field JSON polos—tulis teks yang bersih dan enak dibaca. Khusus untuk rumus matematika, fisika, atau kimia (pecahan, pangkat, akar, reaksi), boleh gunakan notasi LaTeX singkat dengan pembatas '$...$' atau '$$...$$' agar tampil rapi.`;
+
+export function buildSystemInstructionWithMood(rawMood?: unknown): string {
+  const mood = parseStudyMood(rawMood);
+  return `${PEDAGOGY_SYSTEM_INSTRUCTION}\n\n${buildMoodPedagogyInstruction(mood)}`;
+}
 
 export function sendJson(res: ApiResponse, status: number, payload: unknown): void {
   res.statusCode = status;
@@ -877,8 +886,10 @@ export async function handleStudyGenerate(
       fileBase64?: string;
       fileMimeType?: string;
       fileName?: string;
+      mood?: string;
     }>(req);
 
+    const systemInstruction = buildSystemInstructionWithMood(body.mood);
     let cleanTopic = (body.topic ?? '').trim();
     const cleanFocus = (body.focus ?? '').trim();
     const cleanNotes = (body.notesText ?? '').trim();
@@ -970,7 +981,7 @@ export async function handleStudyGenerate(
     const [lessonGenerated, quizGenerated] = await Promise.all([
       generateContentResilient<Record<string, unknown>>(ai, {
         contents: { parts: [...attachmentParts, { text: lessonPromptLines }] },
-        systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+        systemInstruction,
         responseSchema: lessonAndFlashcardsSchema,
         requireMultimodalFile: hasMultimodalFile,
         parseError: 'Respons materi kosong atau tidak lengkap.',
@@ -986,7 +997,7 @@ export async function handleStudyGenerate(
       new Promise<void>((resolve) => setTimeout(resolve, 300)).then(() =>
         generateContentResilient<{ quiz?: unknown[] }>(ai, {
           contents: { parts: [...attachmentParts, { text: quizPromptLines }] },
-          systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+          systemInstruction,
           responseSchema: quizSetSchema,
           requireMultimodalFile: hasMultimodalFile,
           parseError: 'Respons latihan soal kosong atau tidak lengkap.',
@@ -1012,7 +1023,7 @@ export async function handleStudyGenerate(
       try {
         const topUpParsed = await generateContentResilient<{ quiz?: unknown[] }>(ai, {
           contents: { parts: [{ text: topUpPrompt }] },
-          systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+          systemInstruction,
           responseSchema: quizSetSchema,
           parseError: 'Respons soal tambahan kosong.',
           validate: (parsed) =>
@@ -1060,6 +1071,7 @@ export async function handleStudyAnalogy(
       sectionHeading?: string;
       sectionSummary?: string;
       previousAnalogy?: string;
+      mood?: string;
     }>(req);
 
     if (!body.topic || !body.sectionHeading) {
@@ -1085,7 +1097,7 @@ export async function handleStudyAnalogy(
       analogyText: string;
     }>(ai, {
       contents: prompt,
-      systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+      systemInstruction: buildSystemInstructionWithMood(body.mood),
       attemptTimeoutMs: 12_000,
       responseSchema: {
         type: Type.OBJECT,
@@ -1128,6 +1140,7 @@ export async function handleStudySimplify(
       question?: string;
       correctAnswer?: string;
       previousExplanation?: string;
+      mood?: string;
     }>(req);
 
     if (!body.question || !body.previousExplanation) {
@@ -1150,7 +1163,7 @@ export async function handleStudySimplify(
       simplifiedExplanation: string;
     }>(ai, {
       contents: prompt,
-      systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+      systemInstruction: buildSystemInstructionWithMood(body.mood),
       attemptTimeoutMs: 12_000,
       responseSchema: {
         type: Type.OBJECT,
@@ -1192,6 +1205,7 @@ export async function handleStudyEvaluateShort(
       question?: string;
       sampleAnswer?: string;
       userAnswer?: string;
+      mood?: string;
     }>(req);
 
     if (!body.question || !body.userAnswer?.trim()) {
@@ -1215,7 +1229,7 @@ export async function handleStudyEvaluateShort(
       supportiveFeedback: string;
     }>(ai, {
       contents: prompt,
-      systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+      systemInstruction: buildSystemInstructionWithMood(body.mood),
       attemptTimeoutMs: 12_000,
       responseSchema: {
         type: Type.OBJECT,
@@ -1261,6 +1275,7 @@ export async function handleStudyLens(
       imageBase64?: string;
       imageMimeType?: string;
       extraQuestion?: string;
+      mood?: string;
     }>(req);
 
     if (!body.imageBase64 || !body.imageMimeType) {
@@ -1307,7 +1322,7 @@ export async function handleStudyLens(
           { text: promptLines },
         ],
       },
-      systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+      systemInstruction: buildSystemInstructionWithMood(body.mood),
       responseSchema: lensSolutionSchema,
       requireMultimodalFile: true,
       parseError: 'Gagal membaca soal dari gambar.',
@@ -1336,6 +1351,7 @@ export async function handleStudyLensClarify(
       stepTitle?: string;
       currentLogic?: string;
       userConfusion?: string;
+      mood?: string;
     }>(req);
 
     if (!body.recognizedQuestion || !body.currentLogic) {
@@ -1360,7 +1376,7 @@ export async function handleStudyLensClarify(
 
     const data = await generateContentResilient<{ clearerLogic: string }>(ai, {
       contents: prompt,
-      systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+      systemInstruction: buildSystemInstructionWithMood(body.mood),
       attemptTimeoutMs: 12_000,
       responseSchema: {
         type: Type.OBJECT,
@@ -1403,6 +1419,7 @@ export async function handleStudyChat(
         sectionsSummary?: string;
         notesSummary?: string;
       };
+      mood?: string;
     }>(req);
 
     const userMessage = (body.message ?? '').trim();
@@ -1453,7 +1470,7 @@ export async function handleStudyChat(
       suggestions?: string[];
     }>(ai, {
       contents: prompt,
-      systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+      systemInstruction: buildSystemInstructionWithMood(body.mood),
       attemptTimeoutMs: 18_000,
       responseSchema: {
         type: Type.OBJECT,
@@ -1499,6 +1516,7 @@ export async function handleRegenerateFlashcards(
       focus?: string;
       lessonSummary?: string;
       existingFronts?: string[];
+      mood?: string;
     }>(req);
 
     const topic = (body.topic ?? '').trim();
@@ -1526,7 +1544,7 @@ export async function handleRegenerateFlashcards(
 
     const data = await generateContentResilient<{ flashcards?: unknown[] }>(ai, {
       contents: prompt,
-      systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+      systemInstruction: buildSystemInstructionWithMood(body.mood),
       responseSchema: {
         type: Type.OBJECT,
         properties: {
@@ -1561,8 +1579,10 @@ export async function handleRegenerateQuiz(
       focus?: string;
       lessonSummary?: string;
       existingQuestions?: string[];
+      mood?: string;
     }>(req);
 
+    const systemInstruction = buildSystemInstructionWithMood(body.mood);
     const topic = (body.topic ?? '').trim();
     if (!topic) {
       sendJson(res, 400, { error: 'Topik materi belum tersedia untuk membuat ulang soal.' });
@@ -1591,7 +1611,7 @@ export async function handleRegenerateQuiz(
 
     const first = await generateContentResilient<{ quiz?: unknown[] }>(ai, {
       contents: prompt,
-      systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+      systemInstruction,
       responseSchema: quizSetSchema,
       parseError: 'Gagal membuat ulang latihan soal.',
       validate: (parsed) =>
@@ -1608,7 +1628,7 @@ export async function handleRegenerateQuiz(
       try {
         const extra = await generateContentResilient<{ quiz?: unknown[] }>(ai, {
           contents: topUpPrompt,
-          systemInstruction: PEDAGOGY_SYSTEM_INSTRUCTION,
+          systemInstruction,
           responseSchema: quizSetSchema,
           parseError: 'Gagal melengkapi soal tambahan.',
           validate: (parsed) =>

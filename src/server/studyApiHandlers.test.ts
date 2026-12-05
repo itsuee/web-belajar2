@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import type { ApiRequest, ApiResponse } from './studyApiHandlers';
 import {
+  buildSystemInstructionWithMood,
   formatApiError,
   handleHealth,
   handleRegenerateFlashcards,
@@ -193,4 +194,16 @@ test('handleStudyYouTube, handleStudyChat, handleRegenerateFlashcards, handleReg
     regenQuizEmpty.res
   );
   assert.equal(regenQuizEmpty.getStatus(), 400);
+});
+
+test('buildSystemInstructionWithMood appends gentler pacing instructions for tired and slow moods', () => {
+  const baseSemangat = buildSystemInstructionWithMood('semangat');
+  const capek = buildSystemInstructionWithMood('agak_capek');
+  const pelan = buildSystemInstructionWithMood('pelan_aja');
+  const fallback = buildSystemInstructionWithMood('unknown');
+
+  assert.ok(baseSemangat.includes('ATURAN BAHASA & PEDAGOGI'));
+  assert.ok(capek.includes('Agak Capek') && capek.includes('ekstra lembut'));
+  assert.ok(pelan.includes('Pelan-pelan aja') && pelan.includes('tanpa melompat'));
+  assert.equal(fallback, baseSemangat);
 });

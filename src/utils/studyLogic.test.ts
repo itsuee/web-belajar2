@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  addRecentStudyTopic,
+  buildMoodPedagogyInstruction,
   calculateDaysUntilExam,
   calculateQuizScore,
   createFlashcardDeckState,
@@ -13,6 +15,9 @@ import {
   lockMcqSelection,
   markFlashcardDoubtful,
   markFlashcardMastered,
+  MAX_RECENT_STUDY_TOPICS,
+  parseRecentStudyTopics,
+  parseStudyMood,
   parseStudyProfile,
   REST_DURATION_SECONDS,
   safeGetStorageItem,
@@ -187,4 +192,74 @@ test('safeGetStorageItem and safeSetStorageItem handle throwing or missing stora
       delete (globalThis as { localStorage?: unknown }).localStorage;
     }
   }
+});
+
+test('parseStudyMood and buildMoodPedagogyInstruction tailor guidance cleanly', () => {
+  assert.equal(parseStudyMood('agak_capek'), 'agak_capek');
+  assert.equal(parseStudyMood('pelan_aja'), 'pelan_aja');
+  assert.equal(parseStudyMood('unknown'), 'semangat');
+
+  const tiredPrompt = buildMoodPedagogyInstruction('agak_capek');
+  const slowPrompt = buildMoodPedagogyInstruction('pelan_aja');
+  assert.ok(tiredPrompt.includes('Agak Capek') && tiredPrompt.includes('ekstra lembut'));
+  assert.ok(slowPrompt.includes('Pelan-pelan aja') && slowPrompt.includes('fondasi paling dasar'));
+});
+
+test('addRecentStudyTopic and parseRecentStudyTopics deduplicate, preserve focus, and cap entries', () => {
+  let list = parseRecentStudyTopics(null);
+  assert.equal(list.length, 0);
+
+  for (let i = 1; i <= MAX_RECENT_STUDY_TOPICS + 2; i += 1) {
+    list = addRecentStudyTopic(
+      list,
+      { topic: `Topik ${i}`, title: `Judul ${i}`, focus: `Fokus ${i}` },
+      1000 + i
+    );
+  }
+  assert.equal(list.length, MAX_RECENT_STUDY_TOPICS);
+  assert.equal(list[0].topic, `Topik ${MAX_RECENT_STUDY_TOPICS + 2}`);
+
+  // Re-adding an earlier topic moves it to front without duplicating
+  list = addRecentStudyTopic(
+    list,
+    { topic: 'topik 5', title: 'Judul 5 Baru', focus: 'fokus 5' },
+    5000
+  );
+  assert.equal(list.length, MAX_RECENT_STUDY_TOPICS);
+  assert.equal(list[0].title, 'Judul 5 Baru');
+
+  const roundTrip = parseRecentStudyTopics(JSON.stringify(list));
+  assert.equal(roundTrip.length, MAX_RECENT_STUDY_TOPICS);
+  assert.equal(roundTrip[0].title, 'Judul 5 Baru');
+
+  const withStarterSample = [
+    {
+      id: 'starter-sel',
+      topic: 'Biologi Campbell Bab Sel',
+      title: 'Sel & Organel',
+      updatedAt: 1,
+      isSample: true,
+    },
+    {
+      id: 'starter-newton',
+      topic: 'Fisika Dasar',
+      title: 'Hukum Newton',
+      updatedAt: 2,
+    },
+  ];
+  const updatedSampleList = addRecentStudyTopic(
+    withStarterSample,
+    {
+      topic: 'Biologi Campbell Bab Sel: Struktur, Organel, & Komunikasi Sel',
+      title: 'Mengenal Sel dan Organelnya Secara Mendalam',
+      isSample: true,
+    },
+    9000
+  );
+  assert.equal(updatedSampleList.length, 2);
+  assert.equal(updatedSampleList.filter((item) => item.isSample).length, 1);
+  assert.equal(
+    updatedSampleList[0].title,
+    'Mengenal Sel dan Organelnya Secara Mendalam'
+  );
 });

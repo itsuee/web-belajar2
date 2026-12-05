@@ -8,12 +8,13 @@ import {
   HelpCircle,
   Lightbulb,
 } from 'lucide-react';
-import type { LensSolution, LensStep } from '../types/study';
+import type { LensSolution, LensStep, StudyMood } from '../types/study';
 import { postStudyApi } from '../utils/apiClient';
 import { MathText } from './MathText';
 
 interface LensSolutionViewProps {
   solution: LensSolution;
+  mood?: StudyMood;
   onPracticeTopic: (topic: string) => void;
 }
 
@@ -21,6 +22,7 @@ const EASE_CALM = [0.22, 1, 0.36, 1] as const;
 
 export function LensSolutionView({
   solution,
+  mood = 'semangat',
   onPracticeTopic,
 }: LensSolutionViewProps) {
   const [clarifiedMap, setClarifiedMap] = useState<Record<string, string>>({});
@@ -60,6 +62,7 @@ export function LensSolutionView({
           recognizedQuestion: solution.recognizedQuestion,
           stepTitle: step.stepTitle,
           currentLogic: clarifiedMap[step.id] ?? step.whyThisStep,
+          mood,
         },
         undefined,
         { signal: controller.signal }

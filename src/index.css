@@ -204,8 +204,126 @@
 [data-ambient-paused="true"] .animate-slow-drift-b,
 [data-ambient-paused="true"] .animate-slow-sway,
 [data-ambient-paused="true"] .animate-pulse-soft-dot,
-[data-ambient-paused="true"] .animate-vinyl-spin {
+[data-ambient-paused="true"] .animate-vinyl-spin,
+[data-ambient-paused="true"] .animate-buddy-bob,
+[data-ambient-paused="true"] .animate-tea-steam,
+[data-ambient-paused="true"] .animate-heart-float {
   animation-play-state: paused;
+}
+
+/* Tactile pastel sticker pills & sticky note cards */
+.sticker-pill {
+  transition:
+    transform 280ms var(--ease-ui),
+    background-color 240ms var(--ease-ui),
+    border-color 240ms var(--ease-ui),
+    color 240ms var(--ease-ui),
+    box-shadow 260ms var(--ease-ui);
+  will-change: transform;
+}
+
+@media (hover: hover) {
+  .sticker-pill:not(:disabled):hover {
+    transform: translate3d(0, -2px, 0) rotate(-1.5deg);
+    box-shadow: 0 4px 12px -4px rgba(184, 93, 116, 0.22);
+  }
+}
+
+.sticker-pill:not(:disabled):active {
+  transform: translate3d(0, 0, 0) scale(0.97) rotate(0deg);
+  transition-duration: 130ms;
+}
+
+.sticky-note-card {
+  transition:
+    transform 300ms var(--ease-ui),
+    background-color 240ms var(--ease-ui),
+    border-color 240ms var(--ease-ui),
+    box-shadow 280ms var(--ease-ui);
+  will-change: transform;
+}
+
+@media (hover: hover) {
+  .sticky-note-card:hover {
+    transform: translate3d(0, -3px, 0) rotate(0deg) !important;
+    box-shadow: 0 8px 18px -8px rgba(184, 93, 116, 0.24);
+  }
+}
+
+.sticky-note-card:active {
+  transform: translate3d(0, 0, 0) scale(0.985) !important;
+  transition-duration: 130ms;
+}
+
+/* Lined notebook stationery card for Catatan Kecil */
+.paper-lined {
+  background-color: #FFFBFB;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 29px,
+    rgba(234, 216, 221, 0.72) 29px,
+    rgba(234, 216, 221, 0.72) 30px
+  );
+  background-position: 0 11px;
+}
+
+.washi-tape-strip {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(243, 210, 220, 0.92),
+    rgba(243, 210, 220, 0.92) 8px,
+    rgba(255, 251, 251, 0.9) 8px,
+    rgba(255, 251, 251, 0.9) 14px
+  );
+  box-shadow: 0 2px 6px -2px rgba(46, 35, 39, 0.14);
+}
+
+/* Cozy Study Buddy micro-animations */
+@keyframes buddy-bob {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -2.5px, 0);
+  }
+}
+
+@keyframes tea-steam {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 3px, 0) scaleY(0.9);
+  }
+  45% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(1px, -7px, 0) scaleY(1.08);
+  }
+}
+
+@keyframes heart-float {
+  0%, 100% {
+    opacity: 0.75;
+    transform: translate3d(0, 1px, 0) scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 0) scale(1.08);
+  }
+}
+
+.animate-buddy-bob {
+  animation: buddy-bob 3.6s var(--ease-ui) infinite;
+}
+
+.animate-tea-steam {
+  animation: tea-steam 2.9s var(--ease-ui) infinite;
+}
+
+.animate-heart-float {
+  animation: heart-float 2.4s var(--ease-ui) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -214,8 +332,14 @@
   }
   .btn-editorial,
   .btn-editorial:hover,
-  .btn-editorial:active {
-    transform: none;
+  .btn-editorial:active,
+  .sticker-pill,
+  .sticker-pill:hover,
+  .sticker-pill:active,
+  .sticky-note-card,
+  .sticky-note-card:hover,
+  .sticky-note-card:active {
+    transform: none !important;
     transition-duration: 1ms;
   }
   .flip-transition {
@@ -226,10 +350,14 @@
   .animate-slow-drift-b,
   .animate-slow-sway,
   .animate-pulse-soft-dot,
-  .animate-vinyl-spin {
+  .animate-vinyl-spin,
+  .animate-buddy-bob,
+  .animate-tea-steam,
+  .animate-heart-float {
     animation: none;
   }
   .animate-gentle-breathe {
     opacity: 0.85;
   }
 }
+

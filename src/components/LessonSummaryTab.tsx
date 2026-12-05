@@ -8,12 +8,13 @@ import {
   Lightbulb,
   RefreshCw,
 } from 'lucide-react';
-import type { StudyPackage } from '../types/study';
+import type { StudyMood, StudyPackage } from '../types/study';
 import { postStudyApi } from '../utils/apiClient';
 import { MathText } from './MathText';
 
 interface LessonSummaryTabProps {
   studyPackage: StudyPackage;
+  mood?: StudyMood;
 }
 
 interface ExtraAnalogy {
@@ -23,7 +24,10 @@ interface ExtraAnalogy {
 
 const EASE_CALM = [0.22, 1, 0.36, 1] as const;
 
-export function LessonSummaryTab({ studyPackage }: LessonSummaryTabProps) {
+export function LessonSummaryTab({
+  studyPackage,
+  mood = 'semangat',
+}: LessonSummaryTabProps) {
   const [extraAnalogies, setExtraAnalogies] = useState<
     Record<string, ExtraAnalogy>
   >({});
@@ -76,6 +80,7 @@ export function LessonSummaryTab({ studyPackage }: LessonSummaryTabProps) {
           sectionSummary: (paragraphs ?? []).join(' ').slice(0, 800),
           previousAnalogy:
             extraAnalogies[sectionId]?.analogyText ?? previousAnalogy,
+          mood,
         },
         undefined,
         { signal: controller.signal }
