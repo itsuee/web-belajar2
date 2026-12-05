@@ -71,6 +71,59 @@ export interface QuizQuestion {
   explanation: string;
 }
 
+export interface ConcreteExampleItem {
+  id: string;
+  title: string;
+  scenario: string;
+  connection: string;
+}
+
+export type VisualSceneKind =
+  | 'cell_city'
+  | 'process_flow'
+  | 'balance_scale'
+  | 'signal_wave'
+  | 'network_hub';
+
+export interface VisualAnimationNode {
+  id: string;
+  label: string;
+  role: string;
+}
+
+export interface VisualAnimationStep {
+  id: string;
+  title: string;
+  caption: string;
+  activeNodeIds: string[];
+  flowLabel?: string;
+}
+
+export interface VisualAnimationSpec {
+  title: string;
+  subtitle: string;
+  sceneKind: VisualSceneKind;
+  nodes: VisualAnimationNode[];
+  steps: VisualAnimationStep[];
+  videoSearchQuery: string;
+  videoTitleHint?: string;
+  curatedYoutubeId?: string;
+}
+
+export interface VisualAnalogyCallout {
+  id: string;
+  everydayPart: string;
+  textbookConcept: string;
+  meaning: string;
+}
+
+export interface VisualAnalogySpec {
+  title: string;
+  everydayScene: string;
+  caption: string;
+  callouts: VisualAnalogyCallout[];
+}
+
 export interface StudyPackage {
   topic: string;
   focus?: string;
@@ -81,6 +134,9 @@ export interface StudyPackage {
   studyNotes?: StudyNoteItem[];
   mindmap?: MindmapData;
   references?: StudyReferenceSource[];
+  concreteExamples?: ConcreteExampleItem[];
+  visualAnimation?: VisualAnimationSpec;
+  visualAnalogy?: VisualAnalogySpec;
   sections: LessonSection[];
   examKeyPoints: string[];
   flashcards: FlashcardItem[];

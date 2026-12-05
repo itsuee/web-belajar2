@@ -57,30 +57,30 @@ export function OnboardingCard({
         initial={{ opacity: 0, scale: 0.98, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.98, y: 8 }}
-        transition={{ duration: 0.65, ease: EASE_CALM }}
-        className="w-full max-w-lg bg-[#F8ECEF] border border-[#EAD8DD] rounded-xl p-6 sm:p-10"
+        transition={{ duration: 0.5, ease: EASE_CALM }}
+        className="w-full max-w-lg bg-[#FFFDFB] border border-[#E5D6D3] rounded-xl p-6 sm:p-10"
       >
-        <div className="flex items-center gap-2.5 text-xs font-medium tracking-wide text-[#6E5B61] mb-4">
-          <BookOpen className="w-4 h-4 text-[#B85D74]" aria-hidden="true" />
+        <div className="flex items-center gap-2.5 text-xs font-medium tracking-wide text-[#756769] mb-4">
+          <BookOpen className="w-4 h-4 text-[#B36274]" aria-hidden="true" />
           <span>Lembar Belajar · Ruang Persiapan Ujian</span>
         </div>
 
-        <h1 className="font-serif text-3xl sm:text-4xl font-medium text-[#2E2327] leading-tight text-balance">
+        <h1 className="font-serif text-3xl sm:text-4xl font-medium text-[#2D2627] leading-tight text-balance">
           Selamat datang di meja belajarmu yang tenang.
         </h1>
 
-        <p className="mt-3 text-[15px] leading-relaxed text-[#6E5B61]">
+        <p className="mt-3 text-[15px] leading-relaxed text-[#756769]">
           Tidak perlu terburu-buru. Tulis nama panggilanmu dan tanggal ujiannya
           di sini, biar setiap sesi belajar terasa lebih tertata.
         </p>
 
-        <div className="my-7 border-t border-[#EAD8DD]" />
+        <div className="my-7 border-t border-[#F0E6E4]" />
 
         <form onSubmit={handleSubmit} noValidate className="space-y-5">
           <div>
             <label
               htmlFor="study-name"
-              className="block text-sm font-medium text-[#2E2327] mb-2"
+              className="block text-sm font-medium text-[#2D2627] mb-2"
             >
               Nama panggilanmu
             </label>
@@ -96,9 +96,9 @@ export function OnboardingCard({
                 setName(e.target.value);
                 if (nameError) setNameError(null);
               }}
-              placeholder="Nama panggilanmu wahai princess"
-              className={`w-full bg-[#FFFBFB] border rounded-lg px-4 py-3 text-[15px] text-[#2E2327] placeholder:text-[#6E5B61]/65 focus:border-[#B85D74] transition-colors duration-300 ${
-                nameError ? 'border-[#C97A7E]' : 'border-[#EAD8DD]'
+              placeholder="Misal: Ell"
+              className={`w-full bg-[#FAF5F4]/60 border rounded-lg px-4 py-3 text-[15px] text-[#2D2627] placeholder:text-[#756769]/65 focus:border-[#B36274] transition-colors duration-300 ${
+                nameError ? 'border-[#C97A7E]' : 'border-[#E5D6D3]'
               }`}
               autoFocus
             />
@@ -106,7 +106,7 @@ export function OnboardingCard({
               <p
                 id="study-name-error"
                 role="alert"
-                className="mt-1.5 text-xs font-medium text-[#A14D63]"
+                className="mt-1.5 text-xs font-medium text-[#9E5162]"
               >
                 {nameError}
               </p>
@@ -116,7 +116,7 @@ export function OnboardingCard({
           <div>
             <label
               htmlFor="study-exam-date"
-              className="block text-sm font-medium text-[#2E2327] mb-2"
+              className="block text-sm font-medium text-[#2D2627] mb-2"
             >
               Tanggal ujian terdekat
             </label>
@@ -131,15 +131,15 @@ export function OnboardingCard({
                 setExamDate(e.target.value);
                 if (dateError) setDateError(null);
               }}
-              className={`w-full bg-[#FFFBFB] border rounded-lg px-4 py-3 text-[15px] text-[#2E2327] focus:border-[#B85D74] transition-colors duration-300 tabular-nums ${
-                dateError ? 'border-[#C97A7E]' : 'border-[#EAD8DD]'
+              className={`w-full bg-[#FAF5F4]/60 border rounded-lg px-4 py-3 text-[15px] text-[#2D2627] focus:border-[#B36274] transition-colors duration-300 tabular-nums ${
+                dateError ? 'border-[#C97A7E]' : 'border-[#E5D6D3]'
               }`}
             />
             {dateError && (
               <p
                 id="study-exam-date-error"
                 role="alert"
-                className="mt-1.5 text-xs font-medium text-[#A14D63]"
+                className="mt-1.5 text-xs font-medium text-[#9E5162]"
               >
                 {dateError}
               </p>
@@ -149,7 +149,7 @@ export function OnboardingCard({
           <div className="pt-2 flex flex-col sm:flex-row sm:items-center gap-3">
             <button
               type="submit"
-              className="btn-editorial w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#B85D74] hover:bg-[#A14D63] text-[#FDF7F8] font-medium text-sm min-h-[44px] px-6 py-3 rounded-lg cursor-pointer whitespace-nowrap"
+              className="btn-editorial w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#B36274] hover:bg-[#9E5162] text-[#FFFDFB] font-medium text-sm min-h-[44px] px-6 py-3 rounded-lg cursor-pointer whitespace-nowrap"
             >
               <span>Mulai Belajar</span>
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -159,7 +159,7 @@ export function OnboardingCard({
               <button
                 type="button"
                 onClick={onCancel}
-                className="btn-editorial w-full sm:w-auto inline-flex items-center justify-center text-sm font-medium text-[#6E5B61] hover:text-[#2E2327] min-h-[44px] px-4 py-3 rounded-lg cursor-pointer whitespace-nowrap"
+                className="btn-editorial w-full sm:w-auto inline-flex items-center justify-center text-sm font-medium text-[#756769] hover:text-[#2D2627] min-h-[44px] px-4 py-3 rounded-lg cursor-pointer whitespace-nowrap"
               >
                 Batal
               </button>

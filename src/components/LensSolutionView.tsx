@@ -20,6 +20,15 @@ interface LensSolutionViewProps {
 
 const EASE_CALM = [0.22, 1, 0.36, 1] as const;
 
+function ensureFormulaMathDelimiters(rawFormula: string): string {
+  const trimmed = rawFormula.trim();
+  if (!trimmed || trimmed.includes('$')) return trimmed;
+  if (/\\(?:frac|rightarrow|Rightarrow|Delta|sum|int|sqrt|cdot|times|ce)\b/.test(trimmed)) {
+    return `$$${trimmed}$$`;
+  }
+  return trimmed;
+}
+
 export function LensSolutionView({
   solution,
   mood = 'semangat',
@@ -102,19 +111,19 @@ export function LensSolutionView({
   return (
     <article className="space-y-7">
       {/* Header + Photo + Recognized Question */}
-      <section className="bg-[#F8ECEF] border border-[#EAD8DD] rounded-xl p-6 sm:p-7 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#EAD8DD]">
-          <p className="text-xs font-semibold tracking-wide text-[#B85D74]">
-            {solution.subjectTag}
+      <section className="bg-[#F7EFEF] border border-[#E5D6D3] rounded-xl p-6 sm:p-7 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E5D6D3]">
+          <p className="text-xs font-semibold tracking-wide text-[#B36274]">
+            <MathText text={solution.subjectTag} />
           </p>
-          <span className="text-xs text-[#6E5B61]">
+          <span className="text-xs text-[#756769]">
             Hasil Lensa Soal
           </span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
           {solution.imagePreviewUrl && (
-            <div className="md:col-span-5 bg-[#FFFBFB] border border-[#EAD8DD] rounded-xl p-2.5">
+            <div className="md:col-span-5 bg-[#FFFDFB] border border-[#E5D6D3] rounded-xl p-2.5">
               <img
                 src={solution.imagePreviewUrl}
                 alt="Foto soal yang sedang dibahas"
@@ -128,41 +137,41 @@ export function LensSolutionView({
               solution.imagePreviewUrl ? 'md:col-span-7' : 'md:col-span-12'
             } space-y-3`}
           >
-            <p className="text-xs font-medium text-[#6E5B61]">
+            <p className="text-xs font-medium text-[#756769]">
               Soal yang terbaca dari foto:
             </p>
-            <div className="text-[15.5px] sm:text-base leading-relaxed text-[#2E2327] font-medium">
+            <div className="text-[15.5px] sm:text-base leading-relaxed text-[#2D2627] font-medium">
               <MathText text={solution.recognizedQuestion} />
             </div>
           </div>
         </div>
 
         {/* Final Answer Banner */}
-        <div className="bg-[#FFFBFB] border border-[#B85D74]/45 rounded-xl p-5 sm:p-6 space-y-2">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#B85D74]">
+        <div className="bg-[#FFFDFB] border border-[#B36274]/45 rounded-xl p-5 sm:p-6 space-y-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#B36274]">
             <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>Jawaban Akhir</span>
           </div>
-          <div className="font-serif text-lg sm:text-xl text-[#2E2327] leading-relaxed">
+          <div className="font-serif text-lg sm:text-xl text-[#2D2627] leading-relaxed">
             <MathText text={solution.finalAnswer} />
           </div>
         </div>
       </section>
 
       {/* Big-Picture Mental Logic BEFORE Formulas */}
-      <section className="bg-[#FFFBFB] border border-[#EAD8DD] rounded-xl p-6 sm:p-7 space-y-2.5">
-        <div className="flex items-center gap-2 text-xs font-semibold text-[#B85D74]">
+      <section className="bg-[#FFFDFB] border border-[#E5D6D3] rounded-xl p-6 sm:p-7 space-y-2.5">
+        <div className="flex items-center gap-2 text-xs font-semibold text-[#B36274]">
           <Compass className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>Peta Berpikir: Logika Inti Sebelum Mulai Menghitung</span>
         </div>
-        <div className="max-w-prose text-[15px] sm:text-[15.5px] leading-[1.78] text-[#2E2327]">
+        <div className="max-w-prose text-[15px] sm:text-[15.5px] leading-[1.78] text-[#2D2627]">
           <MathText text={solution.bigPictureLogic} />
         </div>
       </section>
 
       {/* Step-by-step Digestible Reasoning */}
       <section className="space-y-4">
-        <h3 className="font-serif text-xl sm:text-2xl font-medium text-[#2E2327]">
+        <h3 className="font-serif text-xl sm:text-2xl font-medium text-[#2D2627]">
           Alur Pengerjaan Pelan-Pelan
         </h3>
 
@@ -175,28 +184,28 @@ export function LensSolutionView({
             return (
               <div
                 key={step.id || index}
-                className="bg-[#F8ECEF] border border-[#EAD8DD] rounded-xl p-5 sm:p-6 space-y-3.5"
+                className="bg-[#F7EFEF] border border-[#E5D6D3] rounded-xl p-5 sm:p-6 space-y-3.5"
               >
                 <div className="flex items-baseline gap-2.5">
-                  <span className="font-mono text-xs font-semibold text-[#B85D74] tabular-nums shrink-0">
+                  <span className="font-mono text-xs font-semibold text-[#B36274] tabular-nums shrink-0">
                     {String(index + 1).padStart(2, '0')}.
                   </span>
-                  <h4 className="font-serif text-lg font-medium text-[#2E2327]">
-                    {step.stepTitle}
+                  <h4 className="font-serif text-lg font-medium text-[#2D2627]">
+                    <MathText text={step.stepTitle} />
                   </h4>
                 </div>
 
                 {step.formulaOrWork && step.formulaOrWork.trim().length > 0 && (
-                  <div className="bg-[#FFFBFB] border border-[#EAD8DD] rounded-lg px-4 py-3 text-[15px] text-[#2E2327] overflow-x-auto">
-                    <MathText text={step.formulaOrWork} />
+                  <div className="bg-[#FFFDFB] border border-[#E5D6D3] rounded-lg px-4 py-3 text-[15px] text-[#2D2627] overflow-x-auto">
+                    <MathText text={ensureFormulaMathDelimiters(step.formulaOrWork)} />
                   </div>
                 )}
 
                 <div className="space-y-1">
-                  <p className="text-xs font-semibold text-[#6E5B61]">
+                  <p className="text-xs font-semibold text-[#756769]">
                     Kenapa langkah ini dilakukan?
                   </p>
-                  <div className="text-[14.5px] sm:text-[15px] leading-[1.75] text-[#2E2327]">
+                  <div className="text-[14.5px] sm:text-[15px] leading-[1.75] text-[#2D2627]">
                     <MathText text={step.whyThisStep} />
                   </div>
                 </div>
@@ -206,7 +215,7 @@ export function LensSolutionView({
                     type="button"
                     onClick={() => handleClarifyStep(step)}
                     disabled={isClarifying}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#B85D74] hover:text-[#A14D63] underline underline-offset-4 decoration-[#B85D74]/40 transition-colors duration-250 cursor-pointer disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#B36274] hover:text-[#9E5162] underline underline-offset-4 decoration-[#B36274]/40 transition-colors duration-250 cursor-pointer disabled:opacity-60"
                   >
                     <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>
@@ -218,7 +227,7 @@ export function LensSolutionView({
                 </div>
 
                 {errMsg && (
-                  <p role="alert" className="text-xs text-[#A14D63]">
+                  <p role="alert" className="text-xs text-[#9E5162]">
                     {errMsg}
                   </p>
                 )}
@@ -229,11 +238,11 @@ export function LensSolutionView({
                       initial={{ opacity: 0, height: 0 }}
                       animate={{ opacity: 1, height: 'auto' }}
                       exit={{ opacity: 0, height: 0 }}
-                      transition={{ duration: 0.52, ease: EASE_CALM }}
+                      transition={{ duration: 0.35, ease: EASE_CALM }}
                       className="overflow-hidden"
                     >
-                      <div className="pt-3 border-t border-[#EAD8DD] text-sm leading-relaxed text-[#2E2327]">
-                        <p className="text-xs font-semibold text-[#B85D74] mb-1">
+                      <div className="pt-3 border-t border-[#E5D6D3] text-sm leading-relaxed text-[#2D2627]">
+                        <p className="text-xs font-semibold text-[#B36274] mb-1">
                           Penjelasan versi lebih pelan:
                         </p>
                         <MathText text={clarified} />
@@ -249,22 +258,22 @@ export function LensSolutionView({
 
       {/* Analogy & Common Exam Pitfall */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <section className="bg-[#FFFBFB] border border-[#EAD8DD] rounded-xl p-6 space-y-2">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#B85D74]">
+        <section className="bg-[#FFFDFB] border border-[#E5D6D3] rounded-xl p-6 space-y-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#B36274]">
             <Lightbulb className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>Biar Nempel di Ingatan (Analogi)</span>
           </div>
-          <div className="text-[14.5px] leading-relaxed text-[#2E2327]">
+          <div className="text-[14.5px] leading-relaxed text-[#2D2627]">
             <MathText text={solution.everydayAnalogy} />
           </div>
         </section>
 
-        <section className="bg-[#F8ECEF] border border-[#EAD8DD] rounded-xl p-6 space-y-2">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#A14D63]">
+        <section className="bg-[#F7EFEF] border border-[#E5D6D3] rounded-xl p-6 space-y-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#9E5162]">
             <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>Hati-hati Jebakan Soal Ini</span>
           </div>
-          <div className="text-[14.5px] leading-relaxed text-[#2E2327]">
+          <div className="text-[14.5px] leading-relaxed text-[#2D2627]">
             <MathText text={solution.commonMistake} />
           </div>
         </section>
@@ -272,19 +281,19 @@ export function LensSolutionView({
 
       {/* Follow-up CTA to turn scanned problem into full study deck */}
       {solution.studyTopicSuggestion && (
-        <div className="bg-[#F8ECEF] border border-[#EAD8DD] rounded-xl p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="bg-[#F7EFEF] border border-[#E5D6D3] rounded-xl p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="space-y-1">
-            <p className="text-sm font-medium text-[#2E2327]">
+            <p className="text-sm font-medium text-[#2D2627]">
               Mau sekalian latihan soal &amp; kartu hafalan tentang materi ini?
             </p>
-            <p className="text-xs text-[#6E5B61]">
-              Topik lanjutan: {solution.studyTopicSuggestion}
+            <p className="text-xs text-[#756769]">
+              Topik lanjutan: <MathText text={solution.studyTopicSuggestion} />
             </p>
           </div>
           <button
             type="button"
             onClick={() => onPracticeTopic(solution.studyTopicSuggestion)}
-            className="btn-editorial inline-flex items-center justify-center gap-2 bg-[#B85D74] hover:bg-[#A14D63] text-[#FDF7F8] text-xs sm:text-sm font-medium min-h-[44px] px-5 py-2.5 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+            className="btn-editorial inline-flex items-center justify-center gap-2 bg-[#B36274] hover:bg-[#9E5162] text-[#FFFDFB] text-xs sm:text-sm font-medium min-h-[44px] px-5 py-2.5 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
           >
             <BookOpen className="w-4 h-4" aria-hidden="true" />
             <span>Pelajari &amp; Latihan Topik Ini</span>

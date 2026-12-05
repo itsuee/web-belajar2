@@ -48,6 +48,10 @@ test('normalizeStudyPackage fills missing optional fields and prevents undefined
   assert.ok(normalized.overview && normalized.overview.bigPicture.length > 0);
   assert.ok(normalized.studyNotes && normalized.studyNotes.length > 0);
   assert.ok(normalized.mindmap && normalized.mindmap.branches.length > 0);
+  assert.ok(normalized.concreteExamples && normalized.concreteExamples.length >= 0);
+  assert.ok(normalized.visualAnimation && normalized.visualAnimation.nodes.length >= 3);
+  assert.ok(normalized.visualAnimation && normalized.visualAnimation.steps.length >= 2);
+  assert.ok(normalized.visualAnalogy && normalized.visualAnalogy.callouts.length > 0);
   assert.deepEqual(normalized.references, []);
   assert.deepEqual(normalized.examKeyPoints, []);
   assert.deepEqual(normalized.flashcards, []);
@@ -68,4 +72,35 @@ test('normalizeLensSolution ensures safe step fields and rejects incomplete lens
   assert.ok(lens.bigPictureLogic.length > 0);
 
   assert.equal(normalizeLensSolution({ finalAnswer: '$x = 5$', steps: [] }), null);
+});
+
+test('extractAndParseJson and normalizeLensSolution recover single-backslash LaTeX in Hess law responses', () => {
+  const rawModelOutput = `{
+    "subjectTag": "Kimia · Hukum Hess",
+    "recognizedQuestion": "Tentukan $\\Delta H$ reaksi $C_{(s)} + \\frac{1}{2}O_{2(g)} \\rightarrow CO_{(g)}$",
+    "finalAnswer": "$\\Delta H = -110,5\\text{ kJ}$",
+    "bigPictureLogic": "Kita balik reaksi kedua.",
+    "steps": [
+      {
+        "id": "step-1",
+        "stepTitle": "Hitung $\\Delta H$ akhirnya",
+        "formulaOrWork": "$$CO_{2(g)} \\rightarrow CO_{(g)} + \\frac{1}{2}O_{2(g)}$$",
+        "whyThisStep": "Karena $CO$ berada di kanan panah."
+      }
+    ],
+    "everydayAnalogy": "Ibarat membalik rute jalan.",
+    "commonMistake": "Lupa membalik tanda $\\Delta H$.",
+    "studyTopicSuggestion": "Termokimia Hukum Hess"
+  }`;
+
+  const parsed = extractAndParseJson<Record<string, unknown>>(rawModelOutput, 'lens');
+  const lens = normalizeLensSolution(parsed);
+
+  assert.ok(lens);
+  assert.ok(lens.recognizedQuestion.includes('\\frac{1}{2}'));
+  assert.ok(lens.recognizedQuestion.includes('\\rightarrow'));
+  assert.ok(lens.finalAnswer.includes('\\Delta H'));
+  assert.ok(lens.steps[0].formulaOrWork?.includes('\\frac{1}{2}'));
+  assert.ok(!lens.recognizedQuestion.includes('\u000c'));
+  assert.ok(!lens.recognizedQuestion.includes('\u000d'));
 });

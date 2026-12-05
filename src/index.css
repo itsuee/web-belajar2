@@ -4,14 +4,18 @@
 @theme {
   --font-serif: "Newsreader", Georgia, Cambria, "Times New Roman", serif;
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
-  --color-paper: #FDF7F8;
-  --color-ivory: #F8ECEF;
-  --color-hairline: #EAD8DD;
-  --color-ink: #2E2327;
-  --color-muted: #6E5B61;
-  --color-rose: #B85D74;
+  --color-paper: #FAF5F4;
+  --color-journal: #FFFDFB;
+  --color-bento: #F7EFEF;
+  --color-ivory: #F7EFEF;
+  --color-ruled: #F0E6E4;
+  --color-hairline: #E5D6D3;
+  --color-ink: #2D2627;
+  --color-muted: #756769;
+  --color-rose: #B36274;
+  --color-rose-hover: #9E5162;
   --color-peony: #C97A7E;
-  --color-sage: #4F7365;
+  --color-sage: #5C7A6B;
 }
 
 .katex {
@@ -34,8 +38,8 @@
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #FDF7F8;
-    color: #2E2327;
+    background-color: #FAF5F4;
+    color: #2D2627;
     scroll-behavior: smooth;
   }
 
@@ -44,7 +48,7 @@
   }
 
   :where(a, button, input, textarea, select, [tabindex]):focus-visible {
-    outline: 2px solid #B85D74;
+    outline: 2px solid #B36274;
     outline-offset: 2px;
   }
 
@@ -61,8 +65,8 @@
   z-index: 100;
   padding: 10px 16px;
   border-radius: 8px;
-  background-color: #2E2327;
-  color: #FDF7F8;
+  background-color: #2D2627;
+  color: #FAF5F4;
   font-size: 13px;
   font-weight: 500;
   transform: translateY(-160%);
@@ -71,6 +75,24 @@
 
 .skip-link:focus {
   transform: translateY(0);
+}
+
+/* Kinfolk Study Journal Ruled Paper Surface */
+.journal-ruled-paper {
+  background-color: #FFFDFB;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 31px,
+    #F0E6E4 31px,
+    #F0E6E4 32px
+  );
+  background-position: 0 18px;
+}
+
+/* Subtle horizontal ruled line only in header/margin accents */
+.journal-margin-line {
+  border-color: #F0E6E4;
 }
 
 /* Unhurried, cushioned hover & press interaction */
@@ -95,7 +117,7 @@
   transition-duration: 120ms;
 }
 
-/* Slow, smooth 3D Flashcard Flip */
+/* Tactile 3D Flashcard Flip (500ms cubic-bezier(0.22, 1, 0.36, 1)) */
 .perspective-1000 {
   perspective: 1200px;
 }
@@ -114,11 +136,11 @@
 }
 
 .flip-transition {
-  transition: transform 680ms var(--ease-enter);
+  transition: transform 500ms var(--ease-ui);
   will-change: transform;
 }
 
-/* Slow, soothing ambient animations (deliberately unhurried) */
+/* Slow, soothing ambient animations */
 @keyframes gentle-breathe {
   0%, 100% {
     opacity: 0.45;
@@ -162,7 +184,7 @@
   }
   50% {
     opacity: 1;
-    transform: scale(1.1);
+    transform: scale(1.12);
   }
 }
 
@@ -175,16 +197,28 @@
   }
 }
 
+@keyframes eq-bar-dance {
+  0%, 100% {
+    transform: scaleY(0.32);
+  }
+  45% {
+    transform: scaleY(1);
+  }
+  75% {
+    transform: scaleY(0.55);
+  }
+}
+
 .animate-gentle-breathe {
-  animation: gentle-breathe 3.8s var(--ease-enter) infinite;
+  animation: gentle-breathe 3.6s var(--ease-enter) infinite;
 }
 
 .animate-slow-drift-a {
-  animation: slow-drift-a 18s ease-in-out infinite;
+  animation: slow-drift-a 19s ease-in-out infinite;
 }
 
 .animate-slow-drift-b {
-  animation: slow-drift-b 22s ease-in-out infinite;
+  animation: slow-drift-b 23s ease-in-out infinite;
 }
 
 .animate-slow-sway {
@@ -193,11 +227,16 @@
 }
 
 .animate-pulse-soft-dot {
-  animation: pulse-soft-dot 3.4s ease-in-out infinite;
+  animation: pulse-soft-dot 3.2s ease-in-out infinite;
 }
 
 .animate-vinyl-spin {
   animation: vinyl-spin 11s linear infinite;
+}
+
+.animate-eq-bar {
+  transform-origin: bottom center;
+  animation: eq-bar-dance 1.35s var(--ease-ui) infinite;
 }
 
 [data-ambient-paused="true"] .animate-slow-drift-a,
@@ -205,6 +244,7 @@
 [data-ambient-paused="true"] .animate-slow-sway,
 [data-ambient-paused="true"] .animate-pulse-soft-dot,
 [data-ambient-paused="true"] .animate-vinyl-spin,
+[data-ambient-paused="true"] .animate-eq-bar,
 [data-ambient-paused="true"] .animate-buddy-bob,
 [data-ambient-paused="true"] .animate-tea-steam,
 [data-ambient-paused="true"] .animate-heart-float {
@@ -225,7 +265,7 @@
 @media (hover: hover) {
   .sticker-pill:not(:disabled):hover {
     transform: translate3d(0, -2px, 0) rotate(-1.5deg);
-    box-shadow: 0 4px 12px -4px rgba(184, 93, 116, 0.22);
+    box-shadow: 0 4px 10px -4px rgba(179, 98, 116, 0.18);
   }
 }
 
@@ -236,17 +276,15 @@
 
 .sticky-note-card {
   transition:
-    transform 300ms var(--ease-ui),
+    transform 280ms var(--ease-ui),
     background-color 240ms var(--ease-ui),
-    border-color 240ms var(--ease-ui),
-    box-shadow 280ms var(--ease-ui);
+    border-color 240ms var(--ease-ui);
   will-change: transform;
 }
 
 @media (hover: hover) {
   .sticky-note-card:hover {
-    transform: translate3d(0, -3px, 0) rotate(0deg) !important;
-    box-shadow: 0 8px 18px -8px rgba(184, 93, 116, 0.24);
+    transform: translate3d(0, -2.5px, 0) rotate(0deg) !important;
   }
 }
 
@@ -257,13 +295,13 @@
 
 /* Lined notebook stationery card for Catatan Kecil */
 .paper-lined {
-  background-color: #FFFBFB;
+  background-color: #FFFDFB;
   background-image: repeating-linear-gradient(
     to bottom,
     transparent 0px,
     transparent 29px,
-    rgba(234, 216, 221, 0.72) 29px,
-    rgba(234, 216, 221, 0.72) 30px
+    #F0E6E4 29px,
+    #F0E6E4 30px
   );
   background-position: 0 11px;
 }
@@ -271,12 +309,12 @@
 .washi-tape-strip {
   background-image: repeating-linear-gradient(
     -45deg,
-    rgba(243, 210, 220, 0.92),
-    rgba(243, 210, 220, 0.92) 8px,
-    rgba(255, 251, 251, 0.9) 8px,
-    rgba(255, 251, 251, 0.9) 14px
+    rgba(244, 230, 232, 0.96),
+    rgba(244, 230, 232, 0.96) 8px,
+    rgba(255, 253, 251, 0.94) 8px,
+    rgba(255, 253, 251, 0.94) 14px
   );
-  box-shadow: 0 2px 6px -2px rgba(46, 35, 39, 0.14);
+  border: 1px solid #E5D6D3;
 }
 
 /* Cozy Study Buddy micro-animations */
@@ -351,6 +389,7 @@
   .animate-slow-sway,
   .animate-pulse-soft-dot,
   .animate-vinyl-spin,
+  .animate-eq-bar,
   .animate-buddy-bob,
   .animate-tea-steam,
   .animate-heart-float {

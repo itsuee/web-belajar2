@@ -9,14 +9,14 @@ export function AmbientBlushBackdrop() {
         className="animate-slow-drift-a absolute -top-24 -right-20 w-[380px] h-[380px] rounded-full opacity-55"
         style={{
           background:
-            'radial-gradient(circle at center, rgba(232, 184, 198, 0.34) 0%, rgba(253, 247, 248, 0) 70%)',
+            'radial-gradient(circle at center, rgba(232, 184, 198, 0.30) 0%, rgba(250, 245, 244, 0) 70%)',
         }}
       />
       <div
         className="animate-slow-drift-b absolute -bottom-28 -left-24 w-[420px] h-[420px] rounded-full opacity-50"
         style={{
           background:
-            'radial-gradient(circle at center, rgba(236, 196, 206, 0.32) 0%, rgba(253, 247, 248, 0) 70%)',
+            'radial-gradient(circle at center, rgba(236, 196, 206, 0.28) 0%, rgba(250, 245, 244, 0) 70%)',
         }}
       />
 

@@ -62,7 +62,7 @@ export function FlashcardsTab({
 
   if (totalCount === 0) {
     return (
-      <p className="text-sm text-[#6E5B61] py-8 text-center">
+      <p className="text-sm text-[#756769] py-8 text-center">
         Belum ada kartu hafalan untuk topik ini.
       </p>
     );
@@ -70,12 +70,12 @@ export function FlashcardsTab({
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">
-      {/* Progress Header & Thin Dusty Rose Progress Bar */}
+      {/* Progress Header & Muted Sage Green Progress Bar */}
       <div className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-[#6E5B61]">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-[#756769]">
           <span>
             Sudah paham{' '}
-            <strong className="font-semibold text-[#2E2327] tabular-nums">
+            <strong className="font-semibold text-[#5C7A6B] tabular-nums">
               {masteredCount} dari {totalCount}
             </strong>{' '}
             kartu
@@ -89,7 +89,7 @@ export function FlashcardsTab({
                 type="button"
                 onClick={onRegenerateCards}
                 disabled={isRegeneratingCards}
-                className="btn-editorial inline-flex items-center gap-1.5 text-xs font-medium text-[#B85D74] hover:text-[#A14D63] bg-[#FFFBFB] hover:bg-[#F8ECEF] border border-[#EAD8DD] min-h-[36px] px-3 py-1 rounded-lg cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                className="btn-editorial inline-flex items-center gap-1.5 text-xs font-medium text-[#B36274] hover:text-[#9E5162] bg-[#FFFDFB] hover:bg-[#F7EFEF] border border-[#E5D6D3] min-h-[36px] px-3 py-1 rounded-lg cursor-pointer disabled:opacity-60 whitespace-nowrap"
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 ${isRegeneratingCards ? 'animate-spin' : ''}`}
@@ -109,10 +109,10 @@ export function FlashcardsTab({
           aria-valuemin={0}
           aria-valuemax={100}
           aria-label="Progres kartu hafalan yang sudah dipahami"
-          className="h-1.5 w-full bg-[#EAD8DD] rounded-full overflow-hidden"
+          className="h-1.5 w-full bg-[#E5D6D3] rounded-full overflow-hidden"
         >
           <div
-            className="h-full bg-[#B85D74] transition-[width] duration-700 ease-out"
+            className="h-full bg-[#5C7A6B] transition-[width] duration-700 ease-out"
             style={{ width: `${progressPercent}%` }}
           />
         </div>
@@ -124,40 +124,41 @@ export function FlashcardsTab({
           <AnimatePresence mode="wait">
             <motion.div
               key={`${currentCard.id}-${turnCounter}`}
-              initial={{ opacity: 0, x: 14 }}
+              initial={{ opacity: 0, x: 12 }}
               animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -14 }}
-              transition={{ duration: 0.48, ease: EASE_CALM }}
+              exit={{ opacity: 0, x: -12 }}
+              transition={{ duration: 0.35, ease: EASE_CALM }}
               className="perspective-1000"
             >
               <button
                 type="button"
                 onClick={() => setIsFlipped((prev) => !prev)}
                 aria-pressed={isFlipped}
+                data-testid="flashcard-flip-button"
                 aria-label={
                   isFlipped
                     ? 'Kartu menampilkan jawaban. Klik untuk melihat pertanyaan.'
                     : 'Kartu menampilkan pertanyaan. Klik untuk membalik dan melihat jawaban.'
                 }
-                className="relative w-full min-h-[260px] sm:min-h-[290px] text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#B85D74] rounded-xl preserve-3d flip-transition"
+                className="relative w-full min-h-[260px] sm:min-h-[290px] text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#B36274] rounded-xl preserve-3d flip-transition"
                 style={{
                   transform: isFlipped ? 'rotateY(180deg)' : 'rotateY(0deg)',
                 }}
               >
                 {/* Front Face (Question) */}
-                <div className="absolute inset-0 backface-hidden bg-[#F8ECEF] border border-[#EAD8DD] rounded-xl p-6 sm:p-9 flex flex-col justify-between">
-                  <div className="flex items-center justify-between text-xs text-[#6E5B61]">
+                <div className="absolute inset-0 backface-hidden bg-[#F7EFEF] border border-[#E5D6D3] rounded-xl p-6 sm:p-9 flex flex-col justify-between">
+                  <div className="flex items-center justify-between text-xs text-[#756769]">
                     <span>Pertanyaan · Ketuk kartu untuk membalik</span>
                     <span className="tabular-nums">
                       Kartu #{deck.allCards.findIndex((c) => c.id === currentCard.id) + 1}
                     </span>
                   </div>
 
-                  <p className="font-serif text-xl sm:text-2xl text-[#2E2327] leading-snug text-center my-auto px-2">
+                  <p className="font-serif text-xl sm:text-2xl text-[#2D2627] leading-snug text-center my-auto px-2">
                     <MathText text={currentCard.front} />
                   </p>
 
-                  <div className="text-center text-xs text-[#6E5B61] min-h-[18px]">
+                  <div className="text-center text-xs text-[#756769] min-h-[18px]">
                     {currentCard.hint ? (
                       <MathText text={`Petunjuk: ${currentCard.hint}`} />
                     ) : (
@@ -167,19 +168,19 @@ export function FlashcardsTab({
                 </div>
 
                 {/* Back Face (Answer) */}
-                <div className="absolute inset-0 backface-hidden rotate-y-180 bg-[#FFFBFB] border border-[#B85D74]/45 rounded-xl p-6 sm:p-9 flex flex-col justify-between">
-                  <div className="flex items-center justify-between text-xs text-[#B85D74] font-medium">
+                <div className="absolute inset-0 backface-hidden rotate-y-180 bg-[#FFFDFB] border border-[#B36274]/45 rounded-xl p-6 sm:p-9 flex flex-col justify-between">
+                  <div className="flex items-center justify-between text-xs text-[#B36274] font-medium">
                     <span>Jawaban · Ketuk lagi untuk balik</span>
                     <span className="tabular-nums">
                       Kartu #{deck.allCards.findIndex((c) => c.id === currentCard.id) + 1}
                     </span>
                   </div>
 
-                  <p className="text-base sm:text-lg text-[#2E2327] leading-relaxed text-center my-auto px-2">
+                  <p className="text-base sm:text-lg text-[#2D2627] leading-relaxed text-center my-auto px-2">
                     <MathText text={currentCard.back} />
                   </p>
 
-                  <div className="text-center text-xs text-[#6E5B61]">
+                  <div className="text-center text-xs text-[#756769]">
                     Apakah kamu sudah merasa paham dengan konsep ini?
                   </div>
                 </div>
@@ -192,7 +193,7 @@ export function FlashcardsTab({
             <button
               type="button"
               onClick={handleDoubtful}
-              className="btn-editorial inline-flex items-center justify-center gap-2 bg-[#FFFBFB] hover:bg-[#F8ECEF] border border-[#EAD8DD] text-[#A14D63] text-sm font-medium min-h-[48px] px-4 py-3 rounded-lg cursor-pointer whitespace-nowrap"
+              className="btn-editorial inline-flex items-center justify-center gap-2 bg-[#FFFDFB] hover:bg-[#F7EFEF] border border-[#E5D6D3] text-[#B36274] text-sm font-medium min-h-[48px] px-4 py-3 rounded-lg cursor-pointer whitespace-nowrap"
             >
               <HelpCircle className="w-4 h-4" aria-hidden="true" />
               <span>Masih Ragu</span>
@@ -201,7 +202,7 @@ export function FlashcardsTab({
             <button
               type="button"
               onClick={handleMastered}
-              className="btn-editorial inline-flex items-center justify-center gap-2 bg-[#B85D74] hover:bg-[#A14D63] text-[#FDF7F8] text-sm font-medium min-h-[48px] px-4 py-3 rounded-lg cursor-pointer whitespace-nowrap"
+              className="btn-editorial inline-flex items-center justify-center gap-2 bg-[#5C7A6B] hover:bg-[#4B6659] text-[#FFFDFB] text-sm font-medium min-h-[48px] px-4 py-3 rounded-lg cursor-pointer whitespace-nowrap"
             >
               <Check className="w-4 h-4" aria-hidden="true" />
               <span>Sudah Paham</span>
@@ -212,13 +213,13 @@ export function FlashcardsTab({
         <motion.div
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.58, ease: EASE_CALM }}
-          className="bg-[#F8ECEF] border border-[#EAD8DD] rounded-xl p-8 text-center space-y-4"
+          transition={{ duration: 0.35, ease: EASE_CALM }}
+          className="bg-[#F7EFEF] border border-[#E5D6D3] rounded-xl p-8 text-center space-y-4"
         >
-          <h3 className="font-serif text-2xl font-medium text-[#2E2327]">
+          <h3 className="font-serif text-2xl font-medium text-[#2D2627]">
             Semua kartu sudah kamu selesaikan!
           </h3>
-          <p className="text-sm text-[#6E5B61] max-w-md mx-auto leading-relaxed">
+          <p className="text-sm text-[#756769] max-w-md mx-auto leading-relaxed">
             Kerja bagus. Kalau masih ada bagian yang terasa mengganjal, kamu
             bisa mengulang dek kartu ini atau membuat ulang kartu baru yang segar.
           </p>
@@ -226,7 +227,7 @@ export function FlashcardsTab({
             <button
               type="button"
               onClick={handleRestart}
-              className="btn-editorial w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#B85D74] hover:bg-[#A14D63] text-[#FDF7F8] text-sm font-medium min-h-[44px] px-5 py-2.5 rounded-lg cursor-pointer whitespace-nowrap"
+              className="btn-editorial w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#B36274] hover:bg-[#9E5162] text-[#FFFDFB] text-sm font-medium min-h-[44px] px-5 py-2.5 rounded-lg cursor-pointer whitespace-nowrap"
             >
               <RotateCcw className="w-4 h-4" aria-hidden="true" />
               <span>Ulangi Semua Kartu</span>
@@ -236,10 +237,10 @@ export function FlashcardsTab({
                 type="button"
                 onClick={onRegenerateCards}
                 disabled={isRegeneratingCards}
-                className="btn-editorial w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#FFFBFB] hover:bg-[#FDF7F8] border border-[#EAD8DD] text-[#2E2327] text-sm font-medium min-h-[44px] px-5 py-2.5 rounded-lg cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                className="btn-editorial w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#FFFDFB] hover:bg-[#FAF5F4] border border-[#E5D6D3] text-[#2D2627] text-sm font-medium min-h-[44px] px-5 py-2.5 rounded-lg cursor-pointer disabled:opacity-60 whitespace-nowrap"
               >
                 <RefreshCw
-                  className={`w-4 h-4 text-[#B85D74] ${isRegeneratingCards ? 'animate-spin' : ''}`}
+                  className={`w-4 h-4 text-[#B36274] ${isRegeneratingCards ? 'animate-spin' : ''}`}
                   aria-hidden="true"
                 />
                 <span>

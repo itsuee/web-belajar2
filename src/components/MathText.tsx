@@ -1,6 +1,11 @@
 import { Fragment } from 'react';
 import katex from 'katex';
-import { splitMathSegments } from '../utils/mathFormat';
+import 'katex/contrib/mhchem';
+import {
+  formatReadableMathFallback,
+  sanitizeMathExpression,
+  splitMathSegments,
+} from '../utils/mathFormat';
 
 interface MathTextProps {
   text?: string | null;
@@ -9,10 +14,11 @@ interface MathTextProps {
 
 function renderKatexHtml(expr: string, displayMode: boolean): string | null {
   try {
-    const cleanedExpr = expr.replace(/\\\\([a-zA-Z]+)/g, '\\$1');
+    const cleanedExpr = sanitizeMathExpression(expr);
+    if (!cleanedExpr) return null;
     return katex.renderToString(cleanedExpr, {
       displayMode,
-      throwOnError: false,
+      throwOnError: true,
       strict: false,
       output: 'htmlAndMathml',
     });
@@ -42,8 +48,11 @@ export function MathText({ text, className = '' }: MathTextProps) {
           const html = renderKatexHtml(segment.content, true);
           if (!html) {
             return (
-              <span key={index} className="block my-1.5 font-mono text-sm">
-                {segment.content}
+              <span
+                key={index}
+                className="block my-1.5 font-mono text-sm text-[#2D2627]"
+              >
+                {formatReadableMathFallback(segment.content)}
               </span>
             );
           }
@@ -57,7 +66,11 @@ export function MathText({ text, className = '' }: MathTextProps) {
         }
         const html = renderKatexHtml(segment.content, false);
         if (!html) {
-          return <Fragment key={index}>{segment.content}</Fragment>;
+          return (
+            <Fragment key={index}>
+              {formatReadableMathFallback(segment.content)}
+            </Fragment>
+          );
         }
         return (
           <span

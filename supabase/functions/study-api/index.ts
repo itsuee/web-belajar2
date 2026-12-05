@@ -17,7 +17,7 @@ ATURAN BAHASA & PEDAGOGI (WAJIB DITAATI):
 3. Pengetahuan Lintas Sumber yang Akurat & Kaya: Tarik dan padukan pengetahuan dari BERBAGAI JENIS SUMBER belajar—buku teks universitas, jurnal ilmiah peer-reviewed (Nature, Science, Lancet, jurnal riset), majalah sains/edukasi populer (Scientific American, National Geographic, Majalah Tempo/Kompas), dan modul akademik—lalu uraikan panjang dan mendalam dengan bahasa yang tetap santai dan gampang dicerna.
 4. Jika pengguna melampirkan catatan pribadi atau file materi, gabungkan dan perkaya catatan tersebut bersama wawasan lintas buku, jurnal, dan majalah yang akurat.
 5. Nada bicaramu harus selalu menenangkan, menyemangati, dan tidak pernah menggurui atau meremehkan.
-6. Jangan pernah menambahkan ikon emoji robot atau format markdown rumit di dalam field JSON polos. Khusus untuk rumus matematika, fisika, atau kimia, boleh gunakan notasi LaTeX singkat dengan pembatas '$...$' atau '$$...$$' agar tampil rapi.`;
+6. Jangan pernah menambahkan ikon emoji robot atau format markdown rumit di dalam field JSON polos. Khusus untuk rumus matematika, fisika, atau kimia, boleh gunakan notasi LaTeX singkat dengan pembatas '$...$' atau '$$...$$'. WAJIB double-escape setiap backslash LaTeX di dalam string JSON (contoh: "\\frac{1}{2}", "\\rightarrow", "\\Delta H") agar tidak rusak saat diurai.`;
 
 function buildSystemInstructionWithMood(rawMood: unknown): string {
   if (rawMood === 'agak_capek') {
@@ -116,6 +116,78 @@ const LESSON_AND_FLASHCARDS_SCHEMA = {
         required: ['id', 'sourceType', 'title', 'authorOrPublisher', 'insight'],
       },
     },
+    concreteExamples: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          id: { type: 'STRING' },
+          title: { type: 'STRING' },
+          scenario: { type: 'STRING' },
+          connection: { type: 'STRING' },
+        },
+        required: ['id', 'title', 'scenario', 'connection'],
+      },
+    },
+    visualAnimation: {
+      type: 'OBJECT',
+      properties: {
+        title: { type: 'STRING' },
+        subtitle: { type: 'STRING' },
+        sceneKind: { type: 'STRING' },
+        nodes: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              id: { type: 'STRING' },
+              label: { type: 'STRING' },
+              role: { type: 'STRING' },
+            },
+            required: ['id', 'label', 'role'],
+          },
+        },
+        steps: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              id: { type: 'STRING' },
+              title: { type: 'STRING' },
+              caption: { type: 'STRING' },
+              activeNodeIds: { type: 'ARRAY', items: { type: 'STRING' } },
+              flowLabel: { type: 'STRING' },
+            },
+            required: ['id', 'title', 'caption', 'activeNodeIds'],
+          },
+        },
+        videoSearchQuery: { type: 'STRING' },
+        videoTitleHint: { type: 'STRING' },
+      },
+      required: ['title', 'subtitle', 'sceneKind', 'nodes', 'steps', 'videoSearchQuery'],
+    },
+    visualAnalogy: {
+      type: 'OBJECT',
+      properties: {
+        title: { type: 'STRING' },
+        everydayScene: { type: 'STRING' },
+        caption: { type: 'STRING' },
+        callouts: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              id: { type: 'STRING' },
+              everydayPart: { type: 'STRING' },
+              textbookConcept: { type: 'STRING' },
+              meaning: { type: 'STRING' },
+            },
+            required: ['id', 'everydayPart', 'textbookConcept', 'meaning'],
+          },
+        },
+      },
+      required: ['title', 'everydayScene', 'caption', 'callouts'],
+    },
     sections: {
       type: 'ARRAY',
       items: {
@@ -153,6 +225,9 @@ const LESSON_AND_FLASHCARDS_SCHEMA = {
     'studyNotes',
     'mindmap',
     'references',
+    'concreteExamples',
+    'visualAnimation',
+    'visualAnalogy',
     'sections',
     'examKeyPoints',
     'flashcards',
@@ -217,8 +292,142 @@ const LENS_SOLUTION_SCHEMA = {
   ],
 };
 
+const VALID_JSON_ESCAPE_CHARS = new Set(['"', '\\', '/', 'b', 'f', 'n', 'r', 't', 'u']);
+const TAB_LATEX_STEM_RE =
+  /^(?:times|text|textbf|textit|textrm|textsf|texttt|theta|Theta|tau|tan|tanh|tilde|triangle|top|to(?![a-zA-Z])|therefore|tfrac|tiny|tab)/;
+const NEWLINE_LATEX_STEM_RE =
+  /^(?:eq|abla|u|leq|geq|otin|atural|i|ewline)(?![a-zA-Z])/;
+
+function repairJsonLatexEscapes(rawJson: string): string {
+  if (typeof rawJson !== 'string' || !rawJson) return rawJson;
+  let out = '';
+  let inString = false;
+  let inMath = false;
+
+  for (let i = 0; i < rawJson.length; i += 1) {
+    const ch = rawJson[i];
+    if (!inString) {
+      out += ch;
+      if (ch === '"') {
+        inString = true;
+        inMath = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      out += ch;
+      inString = false;
+      inMath = false;
+      continue;
+    }
+    if (ch === '$') {
+      out += ch;
+      if (rawJson[i + 1] === '$') {
+        out += '$';
+        i += 1;
+        inMath = !inMath;
+      } else {
+        const nextAfterDollar = rawJson[i + 1];
+        if (!inMath && nextAfterDollar && /\s|\d/.test(nextAfterDollar)) {
+          // currency
+        } else {
+          inMath = !inMath;
+        }
+      }
+      continue;
+    }
+    if (ch !== '\\') {
+      out += ch;
+      continue;
+    }
+    const next = rawJson[i + 1];
+    if (next === undefined) {
+      out += ch;
+      continue;
+    }
+    if (next === '\\') {
+      out += '\\\\';
+      i += 1;
+      continue;
+    }
+    if (next === '"' || next === '/') {
+      out += '\\' + next;
+      i += 1;
+      continue;
+    }
+    if (next === 'u') {
+      const hex = rawJson.slice(i + 2, i + 6);
+      if (/^[0-9a-fA-F]{4}$/.test(hex)) {
+        out += '\\u' + hex;
+        i += 5;
+      } else {
+        out += '\\\\u';
+        i += 1;
+      }
+      continue;
+    }
+    const afterEscape = rawJson.slice(i + 1);
+    const hasLetterAfter = /^[a-zA-Z]/.test(rawJson[i + 2] ?? '');
+    if ((next === 'f' || next === 'r' || next === 'b') && hasLetterAfter) {
+      out += '\\\\' + next;
+      i += 1;
+      continue;
+    }
+    if (next === 't' && hasLetterAfter) {
+      if (inMath || TAB_LATEX_STEM_RE.test(afterEscape.slice(1))) {
+        out += '\\\\t';
+        i += 1;
+        continue;
+      }
+      out += '\\t';
+      i += 1;
+      continue;
+    }
+    if (next === 'n' && hasLetterAfter) {
+      if (NEWLINE_LATEX_STEM_RE.test(afterEscape.slice(1))) {
+        out += '\\\\n';
+        i += 1;
+        continue;
+      }
+      out += '\\n';
+      i += 1;
+      continue;
+    }
+    if (!VALID_JSON_ESCAPE_CHARS.has(next)) {
+      out += '\\\\' + next;
+      i += 1;
+      continue;
+    }
+    out += '\\' + next;
+    i += 1;
+  }
+  return out;
+}
+
+function repairCorruptedLatex(input: string): string {
+  if (typeof input !== 'string' || !input) return '';
+  let fixed = input
+    .replace(/\u000c(?=[a-zA-Z])/g, '\\f')
+    .replace(/[\u2660\uFFFD]rac(?=\s*\{)/g, '\\frac')
+    .replace(/\u0008(?=[a-zA-Z])/g, '\\b')
+    .replace(/\u000d(?=[a-zA-Z])/g, '\\r')
+    .replace(
+      /\u0009(?=(?:times|text|textbf|textit|textrm|textsf|texttt|theta|Theta|tau|tan|tanh|tilde|triangle|top|to(?![a-zA-Z])|therefore|tfrac|tiny))/g,
+      '\\t'
+    );
+  fixed = fixed.replace(/(\$\$[\s\S]*?\$\$|\$[^$\n]+\$)/g, (mathToken) =>
+    mathToken
+      .replace(/\u0009(?=[a-zA-Z])/g, '\\t')
+      .replace(/\n(?=(?:eq|abla|u|leq|geq|otin|atural|i|ewline)(?![a-zA-Z]))/g, '\\n')
+      .replace(/(?<![\\a-zA-Z])ightarrow\b/g, '\\rightarrow')
+      .replace(/(?<![\\a-zA-Z])Rightarrow\b/g, '\\Rightarrow')
+      .replace(/(?<![\\a-zA-Z])rac(?=\s*\{)/g, '\\frac')
+  );
+  return fixed;
+}
+
 function asTrimmedString(value: unknown): string {
-  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'string') return repairCorruptedLatex(value).trim();
   if (typeof value === 'number' || typeof value === 'boolean') {
     return String(value).trim();
   }
@@ -294,15 +503,23 @@ function extractAndParseJson<T>(
     throw new Error(`EMPTY_MODEL_RESPONSE: ${fallbackError}`);
   }
 
+  const repairedFirst = repairJsonLatexEscapes(cleaned);
   try {
-    return JSON.parse(cleaned) as T;
+    return JSON.parse(repairedFirst) as T;
   } catch {
-    const extracted = findOutermostJsonSlice(cleaned) ?? cleaned;
-    const withoutTrailingCommas = extracted.replace(/,\s*([}\]])/g, '$1');
     try {
-      return JSON.parse(withoutTrailingCommas) as T;
+      return JSON.parse(cleaned) as T;
     } catch {
-      throw new Error(`MALFORMED_JSON_RESPONSE: ${fallbackError}`);
+      const extracted =
+        findOutermostJsonSlice(repairedFirst) ?? findOutermostJsonSlice(cleaned) ?? repairedFirst;
+      const withoutTrailingCommas = repairJsonLatexEscapes(
+        extracted.replace(/,\s*([}\]])/g, '$1')
+      );
+      try {
+        return JSON.parse(withoutTrailingCommas) as T;
+      } catch {
+        throw new Error(`MALFORMED_JSON_RESPONSE: ${fallbackError}`);
+      }
     }
   }
 }
@@ -551,6 +768,25 @@ function normalizeStudyPackage(
             })),
     },
     references: normalizeReferenceSources(obj.references),
+    concreteExamples: Array.isArray(obj.concreteExamples)
+      ? obj.concreteExamples
+          .filter((e): e is Record<string, unknown> => Boolean(e && typeof e === 'object'))
+          .map((e, idx) => ({
+            id: asTrimmedString(e.id) || `ex-${idx + 1}`,
+            title: asTrimmedString(e.title) || `Contoh Nyata #${idx + 1}`,
+            scenario: asTrimmedString(e.scenario),
+            connection: asTrimmedString(e.connection),
+          }))
+          .filter((e) => e.scenario.length > 0)
+      : [],
+    visualAnimation:
+      obj.visualAnimation && typeof obj.visualAnimation === 'object'
+        ? obj.visualAnimation
+        : undefined,
+    visualAnalogy:
+      obj.visualAnalogy && typeof obj.visualAnalogy === 'object'
+        ? obj.visualAnalogy
+        : undefined,
     sections,
     examKeyPoints,
     flashcards: normalizeFlashcards(obj.flashcards),
@@ -871,16 +1107,18 @@ Deno.serve(async (req: Request) => {
       ].filter(Boolean);
 
       const lessonPromptLines = [
-        'Tolong buatkan materi belajar yang PANJANG, MENDALAM, namun TETAP HANGAT dan SANGAT MUDAH DIMENGERTI dalam Bahasa Indonesia sehari-hari.',
+        'Tolong buatkan materi belajar yang PANJANG, MENDALAM, namun TETAP HANGAT dan SANGAT MUDAH DIMENGERTI dalam Bahasa Indonesia sehari-hari (ibarat teman belajar pintar sambil ngopi).',
         ...baseContextLines,
         '\nKETENTUAN WAJIB:',
         '1. Gambaran Umum ("overview"): bigPicture (2-4 kalimat) + 3-4 learningGoals + prerequisiteHint.',
         '2. Isi Catatan ("studyNotes"): 3 sampai 5 catatan belajar terstruktur.',
         '3. Peta Konsep ("mindmap"): centerLabel, centerSummary, dan 5 sampai 6 cabang utama beserta subNodes.',
         '4. Sintesis Lintas Sumber ("references"): Cantumkan 3 sampai 5 rujukan nyata mencakup campuran Buku, Jurnal, Majalah, atau Referensi Lain beserta inti wawasannya.',
-        '5. Materi Panjang & Mengalir ("sections"): Buat 5 sampai 6 bagian pembahasan terstruktur. Tiap bagian wajib punya 3-4 paragraf utuh yang kaya penjelasan, sertakan analogi sehari-hari dan intisari.',
-        '6. Poin Penting Ujian ("examKeyPoints"): Buat 5 sampai 6 poin kunci.',
-        '7. Kartu Hafalan ("flashcards"): WAJIB buat 12 sampai 15 kartu hafalan aktif (minimal 10-15 kartu).',
+        '5. Contoh Nyata Biar Kebayang ("concreteExamples"): Buat 2 sampai 3 contoh nyata sehari-hari yang membuktikan konsep materi.',
+        '6. Animasi & Visual ("visualAnimation" & "visualAnalogy"): Susun skenario animasi 4-node & 3-4 tahap ("sceneKind": "cell_city", "process_flow", "balance_scale", "signal_wave", atau "network_hub") + videoSearchQuery YouTube Indonesia + callout everydayPart vs textbookConcept.',
+        '7. Materi Panjang & Mengalir ("sections"): Buat 5 sampai 6 bagian pembahasan terstruktur. Tiap bagian wajib punya 3-4 paragraf utuh, langsung jelaskan istilah teknis dengan "Ibaratnya seperti...", dan sertakan intisari.',
+        '8. Poin Penting Ujian ("examKeyPoints"): Buat 5 sampai 6 poin kunci.',
+        '9. Kartu Hafalan ("flashcards"): WAJIB buat 12 sampai 15 kartu hafalan aktif (minimal 10-15 kartu).',
       ].join('\n');
 
       const quizPromptLines = [
@@ -1021,18 +1259,26 @@ Deno.serve(async (req: Request) => {
     if (route === 'simplify') {
       const question = String(body.question ?? '');
       const previousExplanation = String(body.previousExplanation ?? '');
-      if (!question || !previousExplanation) {
-        return jsonResponse({ error: 'Informasi soal belum lengkap.' }, 400);
+      const currentSummary = String(body.currentSummary ?? '').trim();
+      const hasQuizPayload = Boolean(question && previousExplanation);
+      if (!hasQuizPayload && !currentSummary) {
+        return jsonResponse({ error: 'Informasi materi atau soal belum lengkap.' }, 400);
       }
-      const prompt = [
-        `Topik: "${String(body.topic ?? 'Materi Ujian')}"`,
-        `Pertanyaan: "${question}"`,
-        body.correctAnswer ? `Jawaban tepat: "${String(body.correctAnswer)}"` : '',
-        `Penjelasan sebelumnya: "${previousExplanation}"`,
-        'Jelaskan ulang JAUH LEBIH SEDERHANA lagi dengan bahasa obrolan santai dan langkah logika pelan-pelan.',
-      ]
-        .filter(Boolean)
-        .join('\n');
+      const prompt = hasQuizPayload
+        ? [
+            `Topik: "${String(body.topic ?? 'Materi Ujian')}"`,
+            `Pertanyaan: "${question}"`,
+            body.correctAnswer ? `Jawaban tepat: "${String(body.correctAnswer)}"` : '',
+            `Penjelasan sebelumnya: "${previousExplanation}"`,
+            'Jelaskan ulang JAUH LEBIH SEDERHANA lagi dengan bahasa obrolan santai dan langkah logika pelan-pelan.',
+          ]
+            .filter(Boolean)
+            .join('\n')
+        : [
+            `Topik: "${String(body.topic ?? 'Materi Ujian')}"`,
+            `Ringkasan:\n"""\n${currentSummary.slice(0, 4000)}\n"""`,
+            'Rangkum ulang inti materi ini dengan bahasa JAUH LEBIH SEDERHANA lagi (3-5 kalimat pendek yang hangat).',
+          ].join('\n');
 
       const data = await callGeminiWithFailover<{
         simplifiedExplanation?: string;
@@ -1053,8 +1299,10 @@ Deno.serve(async (req: Request) => {
               parsed.simplifiedExplanation.trim()
           ),
       });
+      const cleanSimplified = asTrimmedString(data.simplifiedExplanation);
       return jsonResponse({
-        simplifiedExplanation: asTrimmedString(data.simplifiedExplanation),
+        simplifiedExplanation: cleanSimplified,
+        simplifiedText: cleanSimplified,
       });
     }
 

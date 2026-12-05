@@ -1,4 +1,5 @@
 import type {
+  ConcreteExampleItem,
   FlashcardItem,
   LensSolution,
   LensStep,
@@ -11,10 +12,20 @@ import type {
   StudyOverview,
   StudyPackage,
   StudyReferenceSource,
+  VisualAnalogyCallout,
+  VisualAnalogySpec,
+  VisualAnimationNode,
+  VisualAnimationSpec,
+  VisualAnimationStep,
+  VisualSceneKind,
 } from '../types/study.ts';
+import {
+  repairCorruptedLatex,
+  repairJsonLatexEscapes,
+} from './mathFormat.ts';
 
 function asTrimmedString(value: unknown): string {
-  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'string') return repairCorruptedLatex(value).trim();
   if (typeof value === 'number' || typeof value === 'boolean') {
     return String(value).trim();
   }
@@ -91,16 +102,25 @@ export function extractAndParseJson<T>(
     throw new Error(`EMPTY_MODEL_RESPONSE: ${fallbackError}`);
   }
 
+  // Repair single-backslash LaTeX escapes BEFORE JSON.parse so "\frac" / "\rightarrow"
+  // aren't silently turned into form-feed (\u000c) / carriage-return (\u000d) control chars.
+  const repairedFirst = repairJsonLatexEscapes(cleaned);
   try {
-    return JSON.parse(cleaned) as T;
+    return JSON.parse(repairedFirst) as T;
   } catch {
-    // Try extracting outermost JSON object/array and repairing trailing commas
-    const extracted = findOutermostJsonSlice(cleaned) ?? cleaned;
-    const withoutTrailingCommas = extracted.replace(/,\s*([}\]])/g, '$1');
     try {
-      return JSON.parse(withoutTrailingCommas) as T;
+      return JSON.parse(cleaned) as T;
     } catch {
-      throw new Error(`MALFORMED_JSON_RESPONSE: ${fallbackError}`);
+      // Try extracting outermost JSON object/array, repairing LaTeX escapes & trailing commas
+      const extracted = findOutermostJsonSlice(repairedFirst) ?? findOutermostJsonSlice(cleaned) ?? repairedFirst;
+      const withoutTrailingCommas = repairJsonLatexEscapes(
+        extracted.replace(/,\s*([}\]])/g, '$1')
+      );
+      try {
+        return JSON.parse(withoutTrailingCommas) as T;
+      } catch {
+        throw new Error(`MALFORMED_JSON_RESPONSE: ${fallbackError}`);
+      }
     }
   }
 }
@@ -475,6 +495,260 @@ export function normalizeMindmap(
   };
 }
 
+const VALID_SCENE_KINDS: ReadonlySet<VisualSceneKind> = new Set([
+  'cell_city',
+  'process_flow',
+  'balance_scale',
+  'signal_wave',
+  'network_hub',
+]);
+
+function inferSceneKind(topic: string, title: string): VisualSceneKind {
+  const combined = `${topic} ${title}`.toLowerCase();
+  if (/(sel\b|biologi|organel|mitokondria|membran|nukleus)/.test(combined)) {
+    return 'cell_city';
+  }
+  if (/(akuntansi|neraca|hukum|keseimbangan|ekonomi|kontrak|setimbang)/.test(combined)) {
+    return 'balance_scale';
+  }
+  if (/(gelombang|listrik|fisika|energi|sinyal|optik|getaran|newton)/.test(combined)) {
+    return 'signal_wave';
+  }
+  if (/(jaringan|komunikasi|sistem|sosial|manajemen|struktur)/.test(combined)) {
+    return 'network_hub';
+  }
+  return 'process_flow';
+}
+
+export function normalizeConcreteExamples(
+  rawExamples: unknown,
+  fallback: {
+    sections: LessonSection[];
+    title: string;
+  }
+): ConcreteExampleItem[] {
+  const results: ConcreteExampleItem[] = [];
+  if (Array.isArray(rawExamples)) {
+    for (let i = 0; i < rawExamples.length; i += 1) {
+      const item = rawExamples[i];
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const title = asTrimmedString(obj.title);
+      const scenario = asTrimmedString(obj.scenario);
+      const connection = asTrimmedString(obj.connection);
+      if (!scenario) continue;
+      results.push({
+        id: asTrimmedString(obj.id) || `ex-${results.length + 1}`,
+        title: title || `Contoh Nyata #${results.length + 1}`,
+        scenario,
+        connection:
+          connection ||
+          `Menunjukkan cara kerja inti dari ${fallback.title} dalam keseharian.`,
+      });
+    }
+  }
+
+  if (results.length > 0) {
+    return results.slice(0, 4);
+  }
+
+  return fallback.sections
+    .filter((sec) => Boolean(sec.analogy || sec.keyTakeaway))
+    .slice(0, 3)
+    .map((sec, idx) => ({
+      id: `ex-${idx + 1}`,
+      title: sec.heading.replace(/^\d+\.\s*/, ''),
+      scenario: sec.analogy || sec.paragraphs[0] || sec.heading,
+      connection:
+        sec.keyTakeaway ||
+        `Menghubungkan gambaran sehari-hari dengan inti materi ${fallback.title}.`,
+    }));
+}
+
+export function normalizeVisualAnimation(
+  rawAnim: unknown,
+  fallback: {
+    topic: string;
+    title: string;
+    sections: LessonSection[];
+  }
+): VisualAnimationSpec {
+  const obj =
+    rawAnim && typeof rawAnim === 'object'
+      ? (rawAnim as Record<string, unknown>)
+      : {};
+
+  const rawScene = asTrimmedString(obj.sceneKind) as VisualSceneKind;
+  const sceneKind = VALID_SCENE_KINDS.has(rawScene)
+    ? rawScene
+    : inferSceneKind(fallback.topic, fallback.title);
+
+  const nodes: VisualAnimationNode[] = [];
+  if (Array.isArray(obj.nodes)) {
+    for (let i = 0; i < obj.nodes.length; i += 1) {
+      const item = obj.nodes[i];
+      if (!item || typeof item !== 'object') continue;
+      const nObj = item as Record<string, unknown>;
+      const label = asTrimmedString(nObj.label);
+      if (!label) continue;
+      nodes.push({
+        id: asTrimmedString(nObj.id) || `node-${nodes.length + 1}`,
+        label,
+        role: asTrimmedString(nObj.role) || 'Tahap konsep',
+      });
+      if (nodes.length >= 4) break;
+    }
+  }
+
+  const finalNodes: VisualAnimationNode[] =
+    nodes.length >= 3
+      ? nodes
+      : fallback.sections.slice(0, 4).map((sec, idx) => {
+          const clean = sec.heading.replace(/^\d+\.\s*/, '');
+          return {
+            id: `node-${idx + 1}`,
+            label: clean.length > 26 ? `${clean.slice(0, 23).trim()}...` : clean,
+            role: sec.keyTakeaway
+              ? sec.keyTakeaway.slice(0, 48)
+              : `Bagian ${idx + 1}`,
+          };
+        });
+
+  while (finalNodes.length < 3) {
+    const idx = finalNodes.length + 1;
+    finalNodes.push({
+      id: `node-${idx}`,
+      label: idx === 1 ? 'Dasar Konsep' : idx === 2 ? 'Proses Inti' : 'Penerapan Nyata',
+      role: `Tahap ${idx}`,
+    });
+  }
+
+  const nodeIds = new Set(finalNodes.map((n) => n.id));
+  const steps: VisualAnimationStep[] = [];
+  if (Array.isArray(obj.steps)) {
+    for (let i = 0; i < obj.steps.length; i += 1) {
+      const item = obj.steps[i];
+      if (!item || typeof item !== 'object') continue;
+      const sObj = item as Record<string, unknown>;
+      const title = asTrimmedString(sObj.title);
+      const caption = asTrimmedString(sObj.caption);
+      if (!title && !caption) continue;
+
+      const rawActive = Array.isArray(sObj.activeNodeIds)
+        ? sObj.activeNodeIds.map((id) => asTrimmedString(id)).filter((id) => nodeIds.has(id))
+        : [];
+      const fallbackNode = finalNodes[steps.length % finalNodes.length]?.id;
+      const activeNodeIds =
+        rawActive.length > 0 ? rawActive : fallbackNode ? [fallbackNode] : [];
+      const flowLabel = asTrimmedString(sObj.flowLabel);
+
+      steps.push({
+        id: asTrimmedString(sObj.id) || `vstep-${steps.length + 1}`,
+        title: title || `Tahap ${steps.length + 1}`,
+        caption: caption || title,
+        activeNodeIds,
+        ...(flowLabel ? { flowLabel } : {}),
+      });
+      if (steps.length >= 4) break;
+    }
+  }
+
+  const finalSteps: VisualAnimationStep[] =
+    steps.length >= 2
+      ? steps
+      : finalNodes.map((node, idx) => ({
+          id: `vstep-${idx + 1}`,
+          title: node.label,
+          caption:
+            fallback.sections[idx]?.keyTakeaway ||
+            fallback.sections[idx]?.paragraphs[0] ||
+            node.role,
+          activeNodeIds: [node.id],
+          flowLabel: idx < finalNodes.length - 1 ? 'Lanjut ke tahap berikutnya' : 'Selesai',
+        }));
+
+  const curatedYoutubeId = asTrimmedString(obj.curatedYoutubeId);
+  const videoTitleHint = asTrimmedString(obj.videoTitleHint);
+
+  return {
+    title:
+      asTrimmedString(obj.title) || `Alur Visual ${fallback.title}`,
+    subtitle:
+      asTrimmedString(obj.subtitle) ||
+      'Animasi langkah demi langkah supaya alur materinya langsung kebayang.',
+    sceneKind,
+    nodes: finalNodes,
+    steps: finalSteps,
+    videoSearchQuery:
+      asTrimmedString(obj.videoSearchQuery) ||
+      `${fallback.topic} animasi penjelasan bahasa indonesia`,
+    ...(videoTitleHint ? { videoTitleHint } : {}),
+    ...(/^[a-zA-Z0-9_-]{11}$/.test(curatedYoutubeId)
+      ? { curatedYoutubeId }
+      : {}),
+  };
+}
+
+export function normalizeVisualAnalogy(
+  rawAnalogy: unknown,
+  fallback: {
+    topic: string;
+    title: string;
+    sections: LessonSection[];
+  }
+): VisualAnalogySpec {
+  const obj =
+    rawAnalogy && typeof rawAnalogy === 'object'
+      ? (rawAnalogy as Record<string, unknown>)
+      : {};
+
+  const callouts: VisualAnalogyCallout[] = [];
+  if (Array.isArray(obj.callouts)) {
+    for (let i = 0; i < obj.callouts.length; i += 1) {
+      const item = obj.callouts[i];
+      if (!item || typeof item !== 'object') continue;
+      const cObj = item as Record<string, unknown>;
+      const everydayPart = asTrimmedString(cObj.everydayPart);
+      const textbookConcept = asTrimmedString(cObj.textbookConcept);
+      const meaning = asTrimmedString(cObj.meaning);
+      if (!everydayPart || !textbookConcept) continue;
+      callouts.push({
+        id: asTrimmedString(cObj.id) || `cal-${callouts.length + 1}`,
+        everydayPart,
+        textbookConcept,
+        meaning: meaning || `${everydayPart} bekerja mirip seperti ${textbookConcept}.`,
+      });
+      if (callouts.length >= 4) break;
+    }
+  }
+
+  const finalCallouts: VisualAnalogyCallout[] =
+    callouts.length > 0
+      ? callouts
+      : fallback.sections.slice(0, 3).map((sec, idx) => ({
+          id: `cal-${idx + 1}`,
+          everydayPart: `Gambaran Nyata #${idx + 1}`,
+          textbookConcept: sec.heading.replace(/^\d+\.\s*/, ''),
+          meaning:
+            sec.analogy ||
+            sec.keyTakeaway ||
+            `Membantu membayangkan ${sec.heading.replace(/^\d+\.\s*/, '')} dengan lebih mudah.`,
+        }));
+
+  return {
+    title:
+      asTrimmedString(obj.title) || `Gambaran Sehari-hari: ${fallback.title}`,
+    everydayScene:
+      asTrimmedString(obj.everydayScene) ||
+      'Meja belajar & benda sehari-hari sebagai jembatan membayangkan konsep inti.',
+    caption:
+      asTrimmedString(obj.caption) ||
+      fallback.sections[0]?.analogy ||
+      `Menghubungkan materi ${fallback.topic} dengan hal akrab yang sering kamu temui sehari-hari.`,
+    callouts: finalCallouts,
+  };
+}
+
 export function normalizeStudyPackage(
   raw: unknown,
   defaults: { topic?: string; focus?: string } = {}
@@ -521,6 +795,23 @@ export function normalizeStudyPackage(
     sections,
   });
 
+  const concreteExamples = normalizeConcreteExamples(obj.concreteExamples, {
+    sections,
+    title,
+  });
+
+  const visualAnimation = normalizeVisualAnimation(obj.visualAnimation, {
+    topic,
+    title,
+    sections,
+  });
+
+  const visualAnalogy = normalizeVisualAnalogy(obj.visualAnalogy, {
+    topic,
+    title,
+    sections,
+  });
+
   return {
     topic,
     ...(focus ? { focus } : {}),
@@ -531,6 +822,9 @@ export function normalizeStudyPackage(
     studyNotes,
     mindmap,
     references: normalizeReferenceSources(obj.references),
+    concreteExamples,
+    visualAnimation,
+    visualAnalogy,
     sections,
     examKeyPoints,
     flashcards: normalizeFlashcards(obj.flashcards),

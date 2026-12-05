@@ -497,10 +497,10 @@ export function CozyStudyBuddy({
         <span
           className={`text-[11px] font-medium ${
             mode === 'rest'
-              ? 'text-[#4F7365]'
+              ? 'text-[#5C7A6B]'
               : mode === 'celebrate'
-              ? 'text-[#B85D74]'
-              : 'text-[#6E5B61]'
+              ? 'text-[#B36274]'
+              : 'text-[#756769]'
           }`}
         >
           {copy.badge}

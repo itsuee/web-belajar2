@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Compass, ListTree, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import type { MindmapData } from '../types/study';
 import { computeMindmapLayout } from '../utils/mindmapLayout';
+import { stripMathForPlainSvg } from '../utils/mathFormat';
 import { MathText } from './MathText';
 
 interface MindmapTabProps {
@@ -18,7 +19,7 @@ type SelectedItem =
 const EASE_CALM = [0.22, 1, 0.36, 1] as const;
 
 function truncateLabel(text: string, maxChars: number): string {
-  const clean = text.trim();
+  const clean = stripMathForPlainSvg(text).trim();
   if (clean.length <= maxChars) return clean;
   return `${clean.slice(0, maxChars - 1).trim()}…`;
 }
@@ -479,7 +480,7 @@ export function MindmapTab({ mindmap, lessonTitle }: MindmapTabProps) {
                     Pusat Peta Konsep
                   </p>
                   <h3 className="font-serif text-xl font-medium text-[#2E2327]">
-                    {layout.centerLabel}
+                    <MathText text={layout.centerLabel} />
                   </h3>
                   <p className="text-sm sm:text-[15px] leading-relaxed text-[#2E2327]">
                     <MathText text={layout.centerSummary} />
@@ -490,7 +491,7 @@ export function MindmapTab({ mindmap, lessonTitle }: MindmapTabProps) {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs font-semibold text-[#B85D74]">
                       Cabang {String(activeBranch.index + 1).padStart(2, '0')} ·{' '}
-                      {activeBranch.title}
+                      <MathText text={activeBranch.title} />
                     </p>
                     <button
                       type="button"
@@ -503,7 +504,7 @@ export function MindmapTab({ mindmap, lessonTitle }: MindmapTabProps) {
                     </button>
                   </div>
                   <h3 className="font-serif text-xl font-medium text-[#2E2327]">
-                    {activeSub.label}
+                    <MathText text={activeSub.label} />
                   </h3>
                   <p className="text-sm sm:text-[15px] leading-relaxed text-[#2E2327]">
                     <MathText text={activeSub.detail} />
@@ -517,7 +518,7 @@ export function MindmapTab({ mindmap, lessonTitle }: MindmapTabProps) {
                       {activeBranch.relationLabel}
                     </p>
                     <h3 className="font-serif text-xl font-medium text-[#2E2327]">
-                      {activeBranch.title}
+                      <MathText text={activeBranch.title} />
                     </h3>
                     <p className="text-sm sm:text-[15px] leading-relaxed text-[#2E2327]">
                       <MathText text={activeBranch.summary} />
@@ -540,7 +541,7 @@ export function MindmapTab({ mindmap, lessonTitle }: MindmapTabProps) {
                           className="btn-editorial text-left bg-[#FFFBFB] hover:bg-[#FDF7F8] border border-[#EAD8DD] rounded-xl p-4 space-y-1 cursor-pointer"
                         >
                           <p className="text-xs font-semibold text-[#B85D74]">
-                            {sub.label}
+                            <MathText text={sub.label} />
                           </p>
                           <p className="text-xs sm:text-[13px] text-[#6E5B61] leading-relaxed">
                             <MathText text={sub.detail} />
@@ -560,7 +561,7 @@ export function MindmapTab({ mindmap, lessonTitle }: MindmapTabProps) {
           <div className="bg-[#F8ECEF] border border-[#EAD8DD] rounded-xl p-5 sm:p-6 space-y-1.5">
             <p className="text-xs font-semibold text-[#B85D74]">Inti Materi</p>
             <h3 className="font-serif text-xl font-medium text-[#2E2327]">
-              {layout.centerLabel}
+              <MathText text={layout.centerLabel} />
             </h3>
             <p className="text-sm text-[#6E5B61] leading-relaxed">
               <MathText text={layout.centerSummary} />
@@ -578,7 +579,7 @@ export function MindmapTab({ mindmap, lessonTitle }: MindmapTabProps) {
                     {String(branch.index + 1).padStart(2, '0')} · {branch.relationLabel}
                   </p>
                   <h4 className="font-serif text-lg font-medium text-[#2E2327] mt-0.5">
-                    {branch.title}
+                    <MathText text={branch.title} />
                   </h4>
                   <p className="text-sm text-[#6E5B61] mt-1 leading-relaxed">
                     <MathText text={branch.summary} />
@@ -592,7 +593,7 @@ export function MindmapTab({ mindmap, lessonTitle }: MindmapTabProps) {
                       className="text-xs sm:text-[13.5px] leading-relaxed text-[#2E2327]"
                     >
                       <span className="font-semibold text-[#2E2327]">
-                        {sub.label}:{' '}
+                        <MathText text={sub.label} />:{' '}
                       </span>
                       <span className="text-[#6E5B61]">
                         <MathText text={sub.detail} />

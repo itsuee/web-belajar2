@@ -203,6 +203,106 @@ export const SAMPLE_STUDY_PACKAGE: StudyPackage = {
         'Menjelaskan model mosaik fluida secara rinci: kolesterol menjaga membran tetap lentur di suhu dingin sekaligus stabil di suhu hangat.',
     },
   ],
+  concreteExamples: [
+    {
+      id: 'ex-1',
+      title: 'Hormon Insulin Setelah Makan Manis',
+      scenario:
+        'Saat kamu minum es kopi gula aren, kadar gula darah naik. Sel beta pankreas langsung menyalin resep insulin di nukleus, merakitnya di RE Kasar, menempelkan label pengiriman di Badan Golgi, lalu melepaskannya ke pembuluh darah.',
+      connection:
+        'Ini contoh nyata jalur ekspor protein sistem endomembran yang berlangsung terus di tubuhmu setiap hari.',
+    },
+    {
+      id: 'ex-2',
+      title: 'Daun Bayam Segar Lagi Setelah Disiram',
+      scenario:
+        'Bayam yang sempat layu di kulkas kembali renyah setelah direndam air dingin. Air mengalir lewat osmosis mengisi vakuola sentral tiap sel dan menekan dinding sel dari dalam.',
+      connection:
+        'Tekanan turgor inilah yang menjaga daun tegak segar dan mencegah sel tumbuhan pecah meski kemasukan banyak air.',
+    },
+    {
+      id: 'ex-3',
+      title: 'Sel Otot Jantung Saat Lari Pagi',
+      scenario:
+        'Ketika kamu naik tangga atau berlari, mitokondria di sel otot menyatu (fusi) membentuk jaringan panjang agar bisa memompa lebih banyak ATP tanpa kehabisan napas seluler.',
+      connection:
+        'Membuktikan riset jurnal modern bahwa jumlah dan bentuk mitokondria selalu beradaptasi mengikuti kebutuhan energi jaringan.',
+    },
+  ],
+  visualAnimation: {
+    title: 'Alur Kota Pintar Sel: Dari Resep ke Energi & Ekspor',
+    subtitle: 'Lihat bagaimana organel utama saling terhubung dari instruksi DNA sampai keluar membran.',
+    sceneKind: 'cell_city',
+    nodes: [
+      { id: 'nukleus', label: 'Nukleus', role: 'Arsip resep DNA & mRNA' },
+      { id: 're_golgi', label: 'RE Kasar & Golgi', role: 'Perakitan & label paket protein' },
+      { id: 'mitokondria', label: 'Mitokondria', role: 'Pembangkit ATP dinamis' },
+      { id: 'membran', label: 'Membran Plasma', role: 'Gerbang selektif & eksositosis' },
+    ],
+    steps: [
+      {
+        id: 'step-1',
+        title: '1. Resep Disalin di Nukleus',
+        caption: 'Nukleus menyalin instruksi gen menjadi mRNA lalu mengirimkannya keluar lewat pori inti.',
+        activeNodeIds: ['nukleus'],
+        flowLabel: 'mRNA dikirim ke RE Kasar',
+      },
+      {
+        id: 'step-2',
+        title: '2. Protein Dirakit & Dilabeli',
+        caption: 'Ribosom di RE Kasar merakit rantai protein, lalu Badan Golgi menempelkan label alamat tujuan.',
+        activeNodeIds: ['re_golgi'],
+        flowLabel: 'Vesikel diangkut menuju membran',
+      },
+      {
+        id: 'step-3',
+        title: '3. Dipasok Energi oleh Mitokondria',
+        caption: 'Mitokondria menyuplai ATP (30–32 ATP/glukosa) supaya vesikel & pompa membran terus bekerja.',
+        activeNodeIds: ['mitokondria', 're_golgi'],
+        flowLabel: 'Energi ATP menggerakkan transpor',
+      },
+      {
+        id: 'step-4',
+        title: '4. Dilepas Lewat Gerbang Membran',
+        caption: 'Vesikel menyatu dengan membran mosaik fluida (eksositosis) dan menyaring molekul masuk-keluar.',
+        activeNodeIds: ['membran'],
+        flowLabel: 'Protein keluar · Sinyal diterima',
+      },
+    ],
+    videoSearchQuery: 'animasi struktur organel sel dan fungsi biologi bahasa indonesia',
+    videoTitleHint: 'Animasi 3D Struktur & Cara Kerja Organel Sel (Eukariotik vs Prokariotik)',
+  },
+  visualAnalogy: {
+    title: 'Kota Pintar & Dapur Roti Sebagai Gambaran Sel',
+    everydayScene: 'Membandingkan organel sel dengan kota kecil yang punya balai arsip, dapur roti, pembangkit listrik, dan pos keamanan.',
+    caption: 'Kalau bingung menghafal nama latin organel, bayangkan saja fungsi masing-masing sudut di kota kecil ini.',
+    callouts: [
+      {
+        id: 'cal-1',
+        everydayPart: 'Ruang Arsip & Buku Resep',
+        textbookConcept: 'Nukleus & DNA',
+        meaning: 'Menyimpan cetak biru aturan kerja seluruh kota tanpa membiarkannya keluar sembarangan.',
+      },
+      {
+        id: 'cal-2',
+        everydayPart: 'Dapur Roti & Kantor Ekspedisi',
+        textbookConcept: 'RE Kasar & Badan Golgi',
+        meaning: 'Merakit produk protein sesuai resep lalu menempelkan label alamat sebelum dikirim kurir vesikel.',
+      },
+      {
+        id: 'cal-3',
+        everydayPart: 'Gardu Listrik Dinamis',
+        textbookConcept: 'Mitokondria (ATP)',
+        meaning: 'Mengubah bahan bakar gula jadi energi siap pakai (ATP) dengan menggabungkan generator saat beban tinggi.',
+      },
+      {
+        id: 'cal-4',
+        everydayPart: 'Gerbang Keamanan & Antena Kota',
+        textbookConcept: 'Membran Mosaik Fluida',
+        meaning: 'Menyeleksi siapa yang boleh lewat (transpor pasif/aktif) sekaligus menangkap pesan hormon dari luar.',
+      },
+    ],
+  },
   sections: [
     {
       id: 'sec-1',

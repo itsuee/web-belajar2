@@ -14,11 +14,16 @@ import { MathText } from './MathText';
 interface ChatAiPanelProps {
   studyPackage?: StudyPackage | null;
   mood?: StudyMood;
+  embedded?: boolean;
 }
 
 const EASE_CALM = [0.22, 1, 0.36, 1] as const;
 
-export function ChatAiPanel({ studyPackage, mood = 'semangat' }: ChatAiPanelProps) {
+export function ChatAiPanel({
+  studyPackage,
+  mood = 'semangat',
+  embedded = false,
+}: ChatAiPanelProps) {
   const contextKey = studyPackage
     ? `lesson-${studyPackage.title}`
     : 'standalone-chat';
@@ -203,20 +208,24 @@ export function ChatAiPanel({ studyPackage, mood = 'semangat' }: ChatAiPanelProp
   return (
     <section
       aria-label="Tanya AI Teman Belajar"
-      className="bg-[#FFFBFB] border border-[#EAD8DD] rounded-xl p-4 sm:p-6 space-y-5"
+      className={
+        embedded
+          ? 'space-y-4'
+          : 'bg-[#FFFDFB] border border-[#E5D6D3] rounded-xl p-4 sm:p-6 space-y-5'
+      }
     >
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#EAD8DD]">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-[#F0E6E4]">
         <div className="flex items-start gap-2.5 min-w-0">
           <MessageCircle
-            className="w-5 h-5 text-[#B85D74] shrink-0 mt-0.5"
+            className="w-5 h-5 text-[#B36274] shrink-0 mt-0.5"
             aria-hidden="true"
           />
           <div>
-            <h2 className="font-serif text-xl sm:text-2xl font-medium text-[#2E2327]">
+            <h2 className="font-serif text-xl sm:text-2xl font-medium text-[#2D2627]">
               Tanya AI · Teman Diskusi Belajar
             </h2>
-            <p className="text-xs sm:text-sm text-[#6E5B61]">
+            <p className="text-xs sm:text-sm text-[#756769]">
               {studyPackage
                 ? `Terhubung dengan materi "${studyPackage.title}" — tanya konsep atau pecahkan soal apa saja.`
                 : 'Tulis soal, rumus, atau konsep yang masih bikin bingung untuk dibahas langkah demi langkah.'}
@@ -228,7 +237,7 @@ export function ChatAiPanel({ studyPackage, mood = 'semangat' }: ChatAiPanelProp
           <button
             type="button"
             onClick={handleResetChat}
-            className="btn-editorial inline-flex items-center gap-1.5 text-xs font-medium text-[#6E5B61] hover:text-[#2E2327] bg-[#F8ECEF] border border-[#EAD8DD] min-h-[38px] px-3 py-1.5 rounded-lg cursor-pointer whitespace-nowrap"
+            className="btn-editorial inline-flex items-center gap-1.5 text-xs font-medium text-[#756769] hover:text-[#2D2627] bg-[#F7EFEF] border border-[#E5D6D3] min-h-[38px] px-3 py-1.5 rounded-lg cursor-pointer whitespace-nowrap"
           >
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Obrolan Baru</span>
@@ -237,7 +246,7 @@ export function ChatAiPanel({ studyPackage, mood = 'semangat' }: ChatAiPanelProp
       </div>
 
       {/* Message Feed */}
-      <div className="space-y-4 max-h-[520px] overflow-y-auto pr-1">
+      <div className="space-y-4 max-h-[460px] overflow-y-auto pr-1">
         <AnimatePresence initial={false}>
           {messages.map((msg) => {
             const isUser = msg.role === 'user';
@@ -246,14 +255,14 @@ export function ChatAiPanel({ studyPackage, mood = 'semangat' }: ChatAiPanelProp
                 key={msg.id}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.42, ease: EASE_CALM }}
+                transition={{ duration: 0.32, ease: EASE_CALM }}
                 className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} space-y-2`}
               >
                 <div
-                  className={`max-w-[92%] sm:max-w-[82%] rounded-xl px-4 py-3.5 text-sm sm:text-[15px] leading-relaxed whitespace-pre-line ${
+                  className={`max-w-[92%] sm:max-w-[82%] rounded-xl px-4 py-3 text-sm sm:text-[15px] leading-relaxed whitespace-pre-line ${
                     isUser
-                      ? 'bg-[#B85D74] text-[#FDF7F8]'
-                      : 'bg-[#F8ECEF] border border-[#EAD8DD] text-[#2E2327]'
+                      ? 'bg-[#B36274] text-[#FFFDFB]'
+                      : 'bg-[#F7EFEF] border border-[#E5D6D3] text-[#2D2627]'
                   }`}
                 >
                   <MathText text={msg.text} />
@@ -267,7 +276,7 @@ export function ChatAiPanel({ studyPackage, mood = 'semangat' }: ChatAiPanelProp
                         type="button"
                         disabled={isSending}
                         onClick={() => void sendMessage(suggestion)}
-                        className="btn-editorial text-left text-xs text-[#A14D63] hover:text-[#2E2327] bg-[#FDF7F8] hover:bg-[#F8ECEF] border border-[#EAD8DD] rounded-lg px-3 py-2 cursor-pointer disabled:opacity-50"
+                        className="btn-editorial text-left text-xs text-[#9E5162] hover:text-[#2D2627] bg-[#FAF5F4] hover:bg-[#F7EFEF] border border-[#E5D6D3] rounded-lg px-3 py-2 cursor-pointer disabled:opacity-50"
                       >
                         {suggestion}
                       </button>
@@ -283,9 +292,9 @@ export function ChatAiPanel({ studyPackage, mood = 'semangat' }: ChatAiPanelProp
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            className="inline-flex items-center gap-2 bg-[#F8ECEF] border border-[#EAD8DD] rounded-xl px-4 py-3 text-xs text-[#6E5B61]"
+            className="inline-flex items-center gap-2 bg-[#F7EFEF] border border-[#E5D6D3] rounded-xl px-4 py-3 text-xs text-[#756769]"
           >
-            <span className="animate-pulse-soft-dot w-2 h-2 rounded-full bg-[#B85D74]" />
+            <span className="animate-pulse-soft-dot w-2 h-2 rounded-full bg-[#B36274]" />
             <span>Sebentar ya, lagi menyusun penjelasan yang paling gampang dipahami...</span>
           </motion.div>
         )}
@@ -296,14 +305,14 @@ export function ChatAiPanel({ studyPackage, mood = 'semangat' }: ChatAiPanelProp
       {errorMsg && (
         <p
           role="alert"
-          className="text-xs sm:text-sm text-[#A14D63] bg-[#F8ECEF] border border-[#C97A7E]/50 rounded-lg px-4 py-2.5"
+          className="text-xs sm:text-sm text-[#9E5162] bg-[#F7EFEF] border border-[#C97A7E]/50 rounded-lg px-4 py-2.5"
         >
           {errorMsg}
         </p>
       )}
 
       {/* Input Composer */}
-      <form onSubmit={handleSubmit} className="space-y-2.5 pt-2 border-t border-[#EAD8DD]">
+      <form onSubmit={handleSubmit} className="space-y-2.5 pt-2.5 border-t border-[#F0E6E4]">
         <label htmlFor="study-chat-input" className="sr-only">
           Tulis pertanyaan atau soal untuk dibahas AI
         </label>
@@ -316,12 +325,12 @@ export function ChatAiPanel({ studyPackage, mood = 'semangat' }: ChatAiPanelProp
             onKeyDown={handleKeyDown}
             disabled={isSending}
             placeholder="Tanya konsep yang belum paham atau tempel soalmu di sini... (Enter untuk kirim)"
-            className="flex-1 bg-[#FDF7F8] border border-[#EAD8DD] rounded-lg px-4 py-3 text-sm text-[#2E2327] placeholder:text-[#6E5B61]/70 focus:border-[#B85D74] transition-colors duration-300 resize-y min-h-[52px]"
+            className="flex-1 bg-[#FAF5F4] border border-[#E5D6D3] rounded-lg px-4 py-3 text-sm text-[#2D2627] placeholder:text-[#756769]/65 focus:border-[#B36274] transition-colors duration-250 resize-y min-h-[52px]"
           />
           <button
             type="submit"
             disabled={isSending || !draft.trim()}
-            className="btn-editorial inline-flex items-center justify-center gap-2 bg-[#B85D74] hover:bg-[#A14D63] disabled:opacity-55 text-[#FDF7F8] text-sm font-medium min-h-[48px] px-5 py-2.5 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+            className="btn-editorial inline-flex items-center justify-center gap-2 bg-[#B36274] hover:bg-[#9E5162] disabled:opacity-55 text-[#FFFDFB] text-sm font-medium min-h-[48px] px-5 py-2.5 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
           >
             <Send className="w-4 h-4" aria-hidden="true" />
             <span>{isSending ? 'Menjawab...' : 'Kirim'}</span>

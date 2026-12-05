@@ -24,6 +24,9 @@ import {
   buildMoodPedagogyInstruction,
   parseStudyMood,
 } from '../utils/studyLogic.ts';
+import {
+  repairCorruptedLatex,
+} from '../utils/mathFormat.ts';
 import type { YouTubeSourceInfo } from '../types/study.ts';
 
 export {
@@ -116,7 +119,7 @@ ATURAN BAHASA & PEDAGOGI (WAJIB DITAATI):
 3. Pengetahuan Lintas Sumber yang Akurat & Kaya: Tarik dan padukan pengetahuan yang kuat dari BERBAGAI JENIS SUMBER belajar—mulai dari buku teks standar (misalnya Biologi Campbell, Fisika Halliday-Resnick, Akuntansi Kieso, Ekonomi Mankiw, Hukum Perdata Subekti), jurnal ilmiah peer-reviewed (seperti Nature, Science, Lancet, Jurnal Riset Indonesia), majalah sains/edukasi populer (seperti Scientific American, National Geographic, Majalah Tempo/Kompas Edukasi), hingga modul ajar universitas—lalu uraikan panjang dan mendalam dengan bahasa yang tetap santai dan gampang dicerna.
 4. Jika pengguna melampirkan catatan pribadi atau file materi, gabungkan dan perkaya catatan tersebut bersama wawasan lintas buku, jurnal, dan majalah yang akurat.
 5. Nada bicaramu harus selalu menenangkan, menyemangati, dan tidak pernah menggurui atau meremehkan.
-6. Jangan pernah menambahkan ikon emoji robot, bintang/kilau berlebihan, atau format markdown rumit (seperti heading # atau tabel markdown) di dalam field JSON polos—tulis teks yang bersih dan enak dibaca. Khusus untuk rumus matematika, fisika, atau kimia (pecahan, pangkat, akar, reaksi), boleh gunakan notasi LaTeX singkat dengan pembatas '$...$' atau '$$...$$' agar tampil rapi.`;
+6. Jangan pernah menambahkan ikon emoji robot, bintang/kilau berlebihan, atau format markdown rumit (seperti heading # atau tabel markdown) di dalam field JSON polos—tulis teks yang bersih dan enak dibaca. Khusus untuk rumus matematika, fisika, atau kimia (pecahan, pangkat, akar, reaksi), boleh gunakan notasi LaTeX singkat dengan pembatas '$...$' atau '$$...$$'. WAJIB double-escape setiap backslash LaTeX di dalam string JSON (contoh: "\\frac{1}{2}", "\\rightarrow", "\\Delta H") agar tidak rusak saat diurai.`;
 
 export function buildSystemInstructionWithMood(rawMood?: unknown): string {
   const mood = parseStudyMood(rawMood);
@@ -538,6 +541,103 @@ const lessonAndFlashcardsSchema = {
         required: ['id', 'sourceType', 'title', 'authorOrPublisher', 'insight'],
       },
     },
+    concreteExamples: {
+      type: Type.ARRAY,
+      description:
+        '2 sampai 3 contoh nyata sehari-hari atau studi kasus mini ("Contoh Nyata Biar Kebayang") yang langsung menghubungkan teori dengan kehidupan sehari-hari.',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          id: { type: Type.STRING },
+          title: { type: Type.STRING, description: 'Judul contoh konkret singkat.' },
+          scenario: {
+            type: Type.STRING,
+            description: 'Cerita situasi nyata sehari-hari yang gampang dibayangkan (2-3 kalimat).',
+          },
+          connection: {
+            type: Type.STRING,
+            description: 'Penjelasan 1-2 kalimat bagaimana situasi itu membuktikan konsep materi.',
+          },
+        },
+        required: ['id', 'title', 'scenario', 'connection'],
+      },
+    },
+    visualAnimation: {
+      type: Type.OBJECT,
+      description:
+        'Spesifikasi diagram animasi konsep 4-node / 3-4 tahap untuk kartu Animasi Penjelasan di panel kanan.',
+      properties: {
+        title: { type: Type.STRING },
+        subtitle: { type: Type.STRING },
+        sceneKind: {
+          type: Type.STRING,
+          description:
+            'Pilih salah satu: "cell_city", "process_flow", "balance_scale", "signal_wave", atau "network_hub".',
+        },
+        nodes: {
+          type: Type.ARRAY,
+          description: '3 sampai 4 simpul utama dalam animasi konsep.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              id: { type: Type.STRING },
+              label: { type: Type.STRING, description: 'Nama simpul singkat (2-3 kata).' },
+              role: { type: Type.STRING, description: 'Peran singkat simpul (4-7 kata).' },
+            },
+            required: ['id', 'label', 'role'],
+          },
+        },
+        steps: {
+          type: Type.ARRAY,
+          description: '3 sampai 4 langkah urutan animasi.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              id: { type: Type.STRING },
+              title: { type: Type.STRING },
+              caption: { type: Type.STRING },
+              activeNodeIds: { type: Type.ARRAY, items: { type: Type.STRING } },
+              flowLabel: { type: Type.STRING },
+            },
+            required: ['id', 'title', 'caption', 'activeNodeIds'],
+          },
+        },
+        videoSearchQuery: {
+          type: Type.STRING,
+          description: 'Kata kunci pencarian YouTube edukatif berbahasa Indonesia tentang animasi materi ini.',
+        },
+        videoTitleHint: {
+          type: Type.STRING,
+          description: 'Saran judul video animasi edukasi yang relevan.',
+        },
+      },
+      required: ['title', 'subtitle', 'sceneKind', 'nodes', 'steps', 'videoSearchQuery'],
+    },
+    visualAnalogy: {
+      type: Type.OBJECT,
+      description:
+        'Jembatan visual sehari-hari ("Visual Biar Kebayang") yang memetakan bagian situasi nyata ke konsep buku teks.',
+      properties: {
+        title: { type: Type.STRING },
+        everydayScene: { type: Type.STRING },
+        caption: { type: Type.STRING },
+        callouts: {
+          type: Type.ARRAY,
+          description: '3 sampai 4 pasangan bagian kehidupan sehari-hari vs konsep materi.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              id: { type: Type.STRING },
+              everydayPart: { type: Type.STRING },
+              textbookConcept: { type: Type.STRING },
+              meaning: { type: Type.STRING },
+            },
+            required: ['id', 'everydayPart', 'textbookConcept', 'meaning'],
+          },
+        },
+      },
+      required: ['title', 'everydayScene', 'caption', 'callouts'],
+    },
     sections: {
       type: Type.ARRAY,
       description:
@@ -598,6 +698,9 @@ const lessonAndFlashcardsSchema = {
     'studyNotes',
     'mindmap',
     'references',
+    'concreteExamples',
+    'visualAnimation',
+    'visualAnalogy',
     'sections',
     'examKeyPoints',
     'flashcards',
@@ -941,16 +1044,18 @@ export async function handleStudyGenerate(
     ].filter(Boolean);
 
     const lessonPromptLines = [
-      'Tolong buatkan materi belajar yang PANJANG, MENDALAM, namun TETAP HANGAT dan SANGAT MUDAH DIMENGERTI dalam Bahasa Indonesia sehari-hari.',
+      'Tolong buatkan materi belajar yang PANJANG, MENDALAM, namun TETAP HANGAT dan SANGAT MUDAH DIMENGERTI dalam Bahasa Indonesia sehari-hari (ibarat teman belajar pintar yang sabar menjelaskan sambil ngopi bareng).',
       ...baseContextLines,
       '\nKETENTUAN WAJIB:',
       '1. Gambaran Umum ("overview"): Berikan ringkasan gambaran besar sebelum detail (bigPicture 2-4 kalimat, 3-4 learningGoals, dan prerequisiteHint).',
       '2. Isi Catatan ("studyNotes"): Buat 3 sampai 5 kartu catatan terstruktur yang merangkum poin penting + isi catatan/slide/dokumen/video pengguna bila ada.',
       '3. Peta Konsep ("mindmap"): Buat struktur mindmap dengan centerLabel singkat, centerSummary, dan 5 sampai 6 cabang utama (masing-masing dengan relationLabel, summary, dan 2-3 subNodes).',
       '4. Sintesis Lintas Sumber ("references"): Cantumkan 3 sampai 5 rujukan nyata dan relevan yang mencakup campuran Buku Teks, Jurnal Ilmiah, dan Majalah Sains/Edukasi (atau Referensi Lain) beserta inti wawasan dari tiap sumber tersebut.',
-      '5. Materi Panjang & Mengalir ("sections"): Buat 5 sampai 6 bagian pembahasan terstruktur dari dasar ke penerapan & miskonsepsi umum. Tiap bagian wajib punya 3-4 paragraf yang cukup panjang dan bernas (jangan pelit penjelasan), sertakan analogi sehari-hari, dan poin intisari.',
-      '6. Poin Penting Ujian ("examKeyPoints"): Buat 5 sampai 6 poin kunci yang paling sering diujikan.',
-      '7. Kartu Hafalan ("flashcards"): WAJIB buat antara 12 sampai 15 kartu hafalan aktif (minimal 10-15 kartu) dengan tanya-jawab ringkas serta hint.',
+      '5. Contoh Nyata Biar Kebayang ("concreteExamples"): Buat 2 sampai 3 contoh nyata atau studi kasus mini dari kehidupan sehari-hari yang langsung membuktikan konsep materi.',
+      '6. Animasi & Visual ("visualAnimation" & "visualAnalogy"): Susun skenario animasi konsep 4-node & 3-4 tahap ("sceneKind" pilih: "cell_city", "process_flow", "balance_scale", "signal_wave", atau "network_hub") beserta "videoSearchQuery" YouTube bahasa Indonesia, serta jembatan analogi sehari-hari ("callouts": everydayPart vs textbookConcept).',
+      '7. Materi Panjang & Mengalir ("sections"): Buat 5 sampai 6 bagian pembahasan terstruktur dari dasar ke penerapan & miskonsepsi umum. Tiap bagian wajib punya 3-4 paragraf yang cukup panjang dan bernas, langsung jelaskan istilah teknis pakai frasa "Ibaratnya seperti...", dan sertakan intisari.',
+      '8. Poin Penting Ujian ("examKeyPoints"): Buat 5 sampai 6 poin kunci yang paling sering diujikan.',
+      '9. Kartu Hafalan ("flashcards"): WAJIB buat antara 12 sampai 15 kartu hafalan aktif (minimal 10-15 kartu) dengan tanya-jawab ringkas serta hint.',
     ].join('\n');
 
     const quizPromptLines = [
@@ -1120,8 +1225,8 @@ export async function handleStudyAnalogy(
     });
 
     sendJson(res, 200, {
-      analogyTitle: (data.analogyTitle || 'Contoh Sehari-hari Lainnya').trim(),
-      analogyText: data.analogyText.trim(),
+      analogyTitle: repairCorruptedLatex(data.analogyTitle || 'Contoh Sehari-hari Lainnya').trim(),
+      analogyText: repairCorruptedLatex(data.analogyText).trim(),
     });
   } catch (err) {
     const { status, message } = logRouteError('/api/study/analogy', err);
@@ -1140,24 +1245,34 @@ export async function handleStudySimplify(
       question?: string;
       correctAnswer?: string;
       previousExplanation?: string;
+      currentSummary?: string;
       mood?: string;
     }>(req);
 
-    if (!body.question || !body.previousExplanation) {
-      sendJson(res, 400, { error: 'Informasi soal belum lengkap.' });
+    const hasQuizPayload = Boolean(body.question && body.previousExplanation);
+    const hasSummaryPayload = Boolean(body.currentSummary && body.currentSummary.trim());
+
+    if (!hasQuizPayload && !hasSummaryPayload) {
+      sendJson(res, 400, { error: 'Informasi materi atau soal belum lengkap.' });
       return;
     }
 
     const ai = getGeminiClient();
-    const prompt = [
-      `Topik: "${body.topic ?? 'Materi Ujian'}"`,
-      `Pertanyaan: "${body.question}"`,
-      body.correctAnswer ? `Jawaban yang tepat: "${body.correctAnswer}"` : '',
-      `Penjelasan sebelumnya: "${body.previousExplanation}"`,
-      `Tolong jelaskan ulang dengan cara yang JAUH LEBIH SEDERHANA lagi—pakai bahasa obrolan santai, kalimat pendek, tanpa istilah rumit yang tidak dijelaskan, dan sertakan langkah logika pelan-pelan supaya langsung klik.`,
-    ]
-      .filter(Boolean)
-      .join('\n');
+    const prompt = hasQuizPayload
+      ? [
+          `Topik: "${body.topic ?? 'Materi Ujian'}"`,
+          `Pertanyaan: "${body.question}"`,
+          body.correctAnswer ? `Jawaban yang tepat: "${body.correctAnswer}"` : '',
+          `Penjelasan sebelumnya: "${body.previousExplanation}"`,
+          `Tolong jelaskan ulang dengan cara yang JAUH LEBIH SEDERHANA lagi—pakai bahasa obrolan santai, kalimat pendek, tanpa istilah rumit yang tidak dijelaskan, dan sertakan langkah logika pelan-pelan supaya langsung klik.`,
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : [
+          `Topik: "${body.topic ?? 'Materi Ujian'}"`,
+          `Ringkasan & poin penting saat ini:\n"""\n${body.currentSummary!.trim().slice(0, 4000)}\n"""`,
+          `Tolong rangkum ulang inti materi di atas dengan bahasa yang JAUH LEBIH SEDERHANA lagi (3-5 kalimat pendek yang hangat dan mengalir, seperti menjelaskan ke teman dekat tanpa istilah berbelit).`,
+        ].join('\n');
 
     const data = await generateContentResilient<{
       simplifiedExplanation: string;
@@ -1171,7 +1286,7 @@ export async function handleStudySimplify(
           simplifiedExplanation: {
             type: Type.STRING,
             description:
-              'Penjelasan super sederhana dalam 2-4 kalimat hangat dan sangat mudah dicerna.',
+              'Penjelasan super sederhana dalam 2-5 kalimat hangat dan sangat mudah dicerna.',
           },
         },
         required: ['simplifiedExplanation'],
@@ -1185,8 +1300,10 @@ export async function handleStudySimplify(
         ),
     });
 
+    const cleanSimplified = repairCorruptedLatex(data.simplifiedExplanation).trim();
     sendJson(res, 200, {
-      simplifiedExplanation: data.simplifiedExplanation.trim(),
+      simplifiedExplanation: cleanSimplified,
+      simplifiedText: cleanSimplified,
     });
   } catch (err) {
     const { status, message } = logRouteError('/api/study/simplify', err);
@@ -1257,7 +1374,7 @@ export async function handleStudyEvaluateShort(
 
     sendJson(res, 200, {
       isUnderstandingStrong: Boolean(data.isUnderstandingStrong),
-      supportiveFeedback: data.supportiveFeedback.trim(),
+      supportiveFeedback: repairCorruptedLatex(data.supportiveFeedback).trim(),
     });
   } catch (err) {
     const { status, message } = logRouteError('/api/study/evaluate-short', err);
@@ -1395,7 +1512,7 @@ export async function handleStudyLensClarify(
     });
 
     sendJson(res, 200, {
-      clearerLogic: data.clearerLogic.trim(),
+      clearerLogic: repairCorruptedLatex(data.clearerLogic).trim(),
     });
   } catch (err) {
     const { status, message } = logRouteError('/api/study/lens-clarify', err);
@@ -1494,9 +1611,12 @@ export async function handleStudyChat(
     });
 
     sendJson(res, 200, {
-      reply: data.reply!.trim(),
+      reply: repairCorruptedLatex(data.reply!).trim(),
       suggestions: Array.isArray(data.suggestions)
-        ? data.suggestions.map((s) => String(s).trim()).filter(Boolean).slice(0, 3)
+        ? data.suggestions
+            .map((s) => repairCorruptedLatex(String(s)).trim())
+            .filter(Boolean)
+            .slice(0, 3)
         : [],
     });
   } catch (err) {
