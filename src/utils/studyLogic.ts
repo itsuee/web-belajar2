@@ -5,7 +5,9 @@ import type {
   PomodoroPhase,
   QuizQuestion,
   RecentStudyTopic,
+  StudyCheckpointItem,
   StudyMood,
+  StudyTab,
   UserStudyProfile,
 } from '../types/study';
 import { detectAttachmentKind } from './documentParser.ts';
@@ -71,9 +73,6 @@ export const DEFAULT_ENCOURAGEMENT_NOTE = `Sayang, jangan terlalu keras sama dir
 
 Ambil napas sebentar, minum air putih dulu, lalu lanjutkan pelan-pelan satu halaman demi satu halaman. Kamu nggak harus hafal semuanya dalam satu malam—yang penting kamu paham alurnya. Aku selalu bangga sama kamu, semangat ya!`;
 
-/**
- * Computes integer day difference between today (local midnight) and examDateStr (YYYY-MM-DD).
- */
 export function calculateDaysUntilExam(
   examDateStr: string,
   referenceDate: Date = new Date()
@@ -141,6 +140,13 @@ export function formatExamCountdown(
   return `Ujian ${Math.abs(days)} hari lalu${suffix}`;
 }
 
+export function formatShortExamCountdown(days: number | null): string {
+  if (days === null) return 'Atur jadwal ujian';
+  if (days === 0) return 'Hari H Ujian';
+  if (days > 0) return `H-${days} Ujian`;
+  return `Ujian +${Math.abs(days)}h`;
+}
+
 export function safeGetStorageItem(key: string): string | null {
   try {
     if (typeof globalThis === 'undefined' || !('localStorage' in globalThis)) {
@@ -197,7 +203,7 @@ export function getDefaultAutostartProfile(
   const mm = String(target.getMonth() + 1).padStart(2, '0');
   const dd = String(target.getDate()).padStart(2, '0');
   return {
-    name: 'Nadia',
+    name: 'Ell',
     examDate: `${yyyy}-${mm}-${dd}`,
   };
 }
@@ -239,7 +245,6 @@ export function markFlashcardDoubtful(
 ): FlashcardDeckState {
   if (state.queue.length === 0) return state;
   const [current, ...rest] = state.queue;
-  // Re-insert 2 cards ahead (or at the end if queue is shorter) so she gets a quick breather before seeing it again
   const insertAt = Math.min(2, rest.length);
   const nextQueue = [
     ...rest.slice(0, insertAt),
@@ -321,20 +326,20 @@ export const STUDY_MOOD_OPTIONS: ReadonlyArray<{
 }> = [
   {
     id: 'semangat',
-    emoji: '🌸',
+    emoji: '✨',
     label: 'Semangat',
     helperText: 'Ritme jelas, hangat, dan penuh dorongan positif',
   },
   {
     id: 'agak_capek',
-    emoji: '🥱',
+    emoji: '🌙',
     label: 'Agak Capek',
     helperText: 'Penjelasan ekstra lembut dengan jeda napas yang nyaman',
   },
   {
     id: 'pelan_aja',
     emoji: '🍵',
-    label: 'Pelan-pelan aja',
+    label: 'Pelan-pelan',
     helperText: 'Diurai sangat sabar langkah demi langkah tanpa buru-buru',
   },
 ];
@@ -351,7 +356,7 @@ export function buildMoodPedagogyInstruction(mood: StudyMood): string {
     case 'agak_capek':
       return 'PENYESUAIAN SUASANA HATI PENGGUNA ("Agak Capek"): Hari ini dia sedang sedikit lelah. Gunakan kalimat yang ekstra lembut, menenangkan, dan pendek-pendek agar tidak terasa melelahkan di mata. Hindari membombardir istilah bertumpuk sekaligus, sisipkan pengingat hangat untuk jangan terlalu memaksakan diri, dan beri analogi yang sangat ringan dicerna.';
     case 'pelan_aja':
-      return 'PENYESUAIAN SUASANA HATI PENGGUNA ("Pelan-pelan aja"): Dia ingin belajar sangat pelan dan bertahap. Uraikan setiap konsep dari fondasi paling dasar dengan sabar tanpa melompat satu langkah pun. Pecah ide besar menjadi langkah-langkah kecil yang jelas, pakai nada paling penuh kesabaran dan kasih sayang, dan yakinkan dia bahwa memahami pelan-pelan itu sangat bagus.';
+      return 'PENYESUAIAN SUASANA HATI PENGGUNA ("Pelan-pelan"): Dia ingin belajar sangat pelan dan bertahap. Uraikan setiap konsep dari fondasi paling dasar dengan sabar tanpa melompat satu langkah pun. Pecah ide besar menjadi langkah-langkah kecil yang jelas, pakai nada paling penuh kesabaran dan kasih sayang, dan yakinkan dia bahwa memahami pelan-pelan itu sangat bagus.';
     case 'semangat':
     default:
       return 'PENYESUAIAN SUASANA HATI PENGGUNA ("Semangat"): Hari ini energinya sedang baik dan siap menyerap materi. Sajikan alur belajar yang mengalir jernih, penuh semangat yang hangat, kaya wawasan, serta tetap santai dan bersahabat.';
@@ -441,4 +446,193 @@ export function addRecentStudyTopic(
   };
 
   return [nextItem, ...filtered].slice(0, MAX_RECENT_STUDY_TOPICS);
+}
+
+export const MAX_STUDY_CHECKPOINTS = 3;
+
+export const STARTER_STUDY_CHECKPOINTS: StudyCheckpointItem[] = [
+  {
+    id: 'cp-newton',
+    topic: 'Fisika Dasar: Hukum Newton & Gaya Gesek',
+    title: 'Fisika Dasar: Hukum Newton & Gaya Gesek',
+    subjectContext: 'Fisika Dasar',
+    activeTab: 'materi',
+    checkpointLabel: 'Sampai: Contoh Hitungan',
+    progressPercent: 65,
+    updatedAt: 3,
+    isSample: true,
+    sampleKey: 'newton',
+  },
+  {
+    id: 'cp-sel',
+    topic: 'Biologi Campbell Bab Sel: Struktur, Organel, & Komunikasi Sel',
+    title: 'Biologi Campbell: Sel & Organel',
+    subjectContext: 'Biologi Sel',
+    activeTab: 'mindmap',
+    checkpointLabel: 'Sampai: Peta Konsep',
+    progressPercent: 40,
+    updatedAt: 2,
+    isSample: true,
+    sampleKey: 'sel',
+  },
+  {
+    id: 'cp-akuntansi',
+    topic: 'Pengantar Akuntansi: Persamaan Dasar',
+    title: 'Pengantar Akuntansi: Persamaan Dasar',
+    subjectContext: 'Akuntansi',
+    activeTab: 'prediksi',
+    checkpointLabel: 'Siap dipelajari',
+    progressPercent: 20,
+    updatedAt: 1,
+  },
+];
+
+function isValidStudyTab(raw: unknown): raw is StudyTab {
+  return (
+    raw === 'materi' ||
+    raw === 'mindmap' ||
+    raw === 'prediksi' ||
+    raw === 'latihan'
+  );
+}
+
+export function getCheckpointLabelForTab(
+  tab: StudyTab,
+  options: { hasWorkedExamples?: boolean; quizRatio?: number; cardRatio?: number } = {}
+): { checkpointLabel: string; progressPercent: number } {
+  switch (tab) {
+    case 'materi':
+      return {
+        checkpointLabel: options.hasWorkedExamples
+          ? 'Sampai: Contoh Hitungan'
+          : 'Sampai: Ringkasan Materi',
+        progressPercent: options.hasWorkedExamples ? 35 : 25,
+      };
+    case 'mindmap':
+      return {
+        checkpointLabel: 'Sampai: Peta Konsep',
+        progressPercent: 50,
+      };
+    case 'prediksi':
+      return {
+        checkpointLabel: 'Sampai: Prediksi Ujian',
+        progressPercent: 75,
+      };
+    case 'latihan': {
+      const qRatio = Math.max(0, Math.min(1, options.quizRatio ?? 0));
+      const cRatio = Math.max(0, Math.min(1, options.cardRatio ?? 0));
+      const combined = Math.max(qRatio, cRatio);
+      const pct = Math.min(100, Math.round(78 + combined * 22));
+      return {
+        checkpointLabel:
+          pct >= 100
+            ? 'Selesai: Latihan & Hafalan'
+            : qRatio > 0
+            ? 'Sampai: Latihan 25 Soal'
+            : 'Sampai: Latihan & Hafalan',
+        progressPercent: pct,
+      };
+    }
+  }
+}
+
+export function parseStudyCheckpoints(raw: string | null): StudyCheckpointItem[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const results: StudyCheckpointItem[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const topic = typeof obj.topic === 'string' ? obj.topic.trim() : '';
+      const title = typeof obj.title === 'string' ? obj.title.trim() : '';
+      if (!topic || !title) continue;
+      const activeTab: StudyTab = isValidStudyTab(obj.activeTab)
+        ? obj.activeTab
+        : 'materi';
+      const pctRaw =
+        typeof obj.progressPercent === 'number' &&
+        Number.isFinite(obj.progressPercent)
+          ? Math.max(5, Math.min(100, Math.round(obj.progressPercent)))
+          : 25;
+      results.push({
+        id:
+          typeof obj.id === 'string' && obj.id.trim()
+            ? obj.id.trim()
+            : `cp-${results.length + 1}`,
+        topic,
+        title,
+        ...(typeof obj.subjectContext === 'string' && obj.subjectContext.trim()
+          ? { subjectContext: obj.subjectContext.trim() }
+          : {}),
+        ...(typeof obj.focus === 'string' && obj.focus.trim()
+          ? { focus: obj.focus.trim() }
+          : {}),
+        activeTab,
+        checkpointLabel:
+          typeof obj.checkpointLabel === 'string' && obj.checkpointLabel.trim()
+            ? obj.checkpointLabel.trim()
+            : 'Sampai: Ringkasan Materi',
+        progressPercent: pctRaw,
+        updatedAt:
+          typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt)
+            ? obj.updatedAt
+            : Date.now(),
+        ...(obj.isSample === true ? { isSample: true } : {}),
+        ...(obj.sampleKey === 'sel' || obj.sampleKey === 'newton'
+          ? { sampleKey: obj.sampleKey }
+          : {}),
+      });
+      if (results.length >= MAX_STUDY_CHECKPOINTS) break;
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+
+export function upsertStudyCheckpoint(
+  existing: StudyCheckpointItem[],
+  entry: Omit<StudyCheckpointItem, 'id' | 'updatedAt'>,
+  now: number = Date.now()
+): StudyCheckpointItem[] {
+  const cleanTopic = entry.topic.trim();
+  const cleanTitle = entry.title.trim() || cleanTopic;
+  if (!cleanTopic) return existing;
+
+  const dedupKey = cleanTopic.toLowerCase();
+  const prevMatch = existing.find(
+    (item) =>
+      item.topic.toLowerCase() === dedupKey ||
+      (entry.sampleKey && item.sampleKey === entry.sampleKey)
+  );
+  const filtered = existing.filter(
+    (item) =>
+      item.topic.toLowerCase() !== dedupKey &&
+      !(entry.sampleKey && item.sampleKey === entry.sampleKey)
+  );
+
+  const nextPct = Math.max(
+    prevMatch?.progressPercent ?? 0,
+    Math.max(5, Math.min(100, Math.round(entry.progressPercent)))
+  );
+
+  const nextItem: StudyCheckpointItem = {
+    id: prevMatch?.id ?? `cp-${now}`,
+    topic: cleanTopic,
+    title: cleanTitle,
+    ...(entry.subjectContext?.trim()
+      ? { subjectContext: entry.subjectContext.trim() }
+      : {}),
+    ...(entry.focus?.trim() ? { focus: entry.focus.trim() } : {}),
+    activeTab: entry.activeTab,
+    checkpointLabel: entry.checkpointLabel,
+    progressPercent: nextPct,
+    updatedAt: now,
+    ...(entry.isSample ? { isSample: true } : {}),
+    ...(entry.sampleKey ? { sampleKey: entry.sampleKey } : {}),
+  };
+
+  return [nextItem, ...filtered].slice(0, MAX_STUDY_CHECKPOINTS);
 }

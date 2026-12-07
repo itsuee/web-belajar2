@@ -11,7 +11,7 @@ interface CameraCaptureModalProps {
   onClose: () => void;
 }
 
-const EASE_CALM = [0.22, 1, 0.36, 1] as const;
+const EASE_LIQUID = [0.16, 1, 0.3, 1] as const;
 
 export function CameraCaptureModal({
   isOpen,
@@ -134,24 +134,24 @@ export function CameraCaptureModal({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.4, ease: 'easeOut' }}
+            transition={{ duration: 1.0, ease: EASE_LIQUID }}
             onClick={onClose}
-            className="fixed inset-0 bg-[#2E2327]/45"
+            className="fixed inset-0 bg-[#1C2421]/30 backdrop-blur-[4px]"
           />
 
           <motion.div
-            initial={{ opacity: 0, scale: 0.97, y: 10 }}
+            initial={{ opacity: 0, scale: 0.96, y: 14 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.97, y: 10 }}
-            transition={{ duration: 0.52, ease: EASE_CALM }}
-            className="relative z-10 w-full max-w-xl bg-[#FDF7F8] border border-[#EAD8DD] rounded-xl p-5 sm:p-7 space-y-4"
+            exit={{ opacity: 0, scale: 0.96, y: 10 }}
+            transition={{ duration: 1.0, ease: EASE_LIQUID }}
+            className="relative z-10 w-full max-w-xl glass-reading rounded-3xl p-5 sm:p-7 space-y-4"
           >
-            <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#EAD8DD]">
+            <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--border-hairline)]">
               <div className="flex items-center gap-2">
-                <Camera className="w-4 h-4 text-[#B85D74]" aria-hidden="true" />
+                <Camera className="w-4 h-4 text-[var(--accent-primary)]" aria-hidden="true" />
                 <h2
                   id="camera-lens-title"
-                  className="font-serif text-lg sm:text-xl font-medium text-[#2E2327]"
+                  className="font-serif text-lg sm:text-xl font-medium text-[var(--text-primary)]"
                 >
                   Arahkan Kamera ke Soal
                 </h2>
@@ -160,15 +160,15 @@ export function CameraCaptureModal({
                 type="button"
                 onClick={onClose}
                 aria-label="Tutup kamera"
-                className="btn-editorial inline-flex items-center justify-center min-w-[44px] min-h-[44px] -mr-2 rounded-lg text-[#6E5B61] hover:text-[#2E2327] hover:bg-[#F8ECEF] cursor-pointer"
+                className="btn-editorial inline-flex items-center justify-center min-w-[44px] min-h-[44px] -mr-2 rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/75 cursor-pointer"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
             {cameraState === 'unavailable' ? (
-              <div className="bg-[#F8ECEF] border border-[#EAD8DD] rounded-xl p-6 text-center space-y-4">
-                <p className="text-sm text-[#2E2327] leading-relaxed">
+              <div className="glass-widget rounded-2xl p-6 text-center space-y-4">
+                <p className="text-sm text-[var(--text-primary)] leading-relaxed">
                   {cameraError}
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-3">
@@ -178,7 +178,7 @@ export function CameraCaptureModal({
                       onClose();
                       onPickFromFile();
                     }}
-                    className="btn-editorial inline-flex items-center justify-center gap-2 bg-[#B85D74] hover:bg-[#A14D63] text-[#FDF7F8] text-sm font-medium min-h-[44px] px-5 py-2.5 rounded-lg cursor-pointer"
+                    className="btn-editorial inline-flex items-center justify-center gap-2 glass-accent-surface text-sm font-medium min-h-[44px] px-5 py-2.5 rounded-xl cursor-pointer"
                   >
                     <Upload className="w-4 h-4" aria-hidden="true" />
                     <span>Pilih Foto Soal</span>
@@ -186,7 +186,7 @@ export function CameraCaptureModal({
                   <button
                     type="button"
                     onClick={onClose}
-                    className="btn-editorial inline-flex items-center justify-center bg-[#FFFBFB] border border-[#EAD8DD] text-sm text-[#6E5B61] hover:text-[#2E2327] min-h-[44px] px-4 py-2.5 rounded-lg cursor-pointer"
+                    className="btn-editorial inline-flex items-center justify-center bg-white/80 border border-white text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] min-h-[44px] px-4 py-2.5 rounded-xl cursor-pointer"
                   >
                     Tutup
                   </button>
@@ -194,7 +194,7 @@ export function CameraCaptureModal({
               </div>
             ) : (
               <>
-                <div className="relative overflow-hidden rounded-xl border border-[#EAD8DD] bg-[#2E2327]/90 aspect-[4/3] flex items-center justify-center">
+                <div className="relative overflow-hidden rounded-2xl border border-white bg-[#1C2421]/90 aspect-[4/3] flex items-center justify-center">
                   <video
                     ref={videoRef}
                     playsInline
@@ -203,27 +203,26 @@ export function CameraCaptureModal({
                     className="w-full h-full object-cover"
                   />
 
-                  {/* Subtle Lens Framing Guides */}
                   <div
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-6 sm:inset-8"
                   >
-                    <span className="absolute top-0 left-0 w-7 h-7 border-t-2 border-l-2 border-[#FDF7F8]/85 rounded-tl-md" />
-                    <span className="absolute top-0 right-0 w-7 h-7 border-t-2 border-r-2 border-[#FDF7F8]/85 rounded-tr-md" />
-                    <span className="absolute bottom-0 left-0 w-7 h-7 border-b-2 border-l-2 border-[#FDF7F8]/85 rounded-bl-md" />
-                    <span className="absolute bottom-0 right-0 w-7 h-7 border-b-2 border-r-2 border-[#FDF7F8]/85 rounded-br-md" />
+                    <span className="absolute top-0 left-0 w-7 h-7 border-t-2 border-l-2 border-white/85 rounded-tl-md" />
+                    <span className="absolute top-0 right-0 w-7 h-7 border-t-2 border-r-2 border-white/85 rounded-tr-md" />
+                    <span className="absolute bottom-0 left-0 w-7 h-7 border-b-2 border-l-2 border-white/85 rounded-bl-md" />
+                    <span className="absolute bottom-0 right-0 w-7 h-7 border-b-2 border-r-2 border-white/85 rounded-br-md" />
                   </div>
 
                   {cameraState === 'starting' && (
-                    <div className="absolute inset-0 flex items-center justify-center bg-[#2E2327]/70">
-                      <p className="text-xs sm:text-sm text-[#FDF7F8]">
+                    <div className="absolute inset-0 flex items-center justify-center bg-[#1C2421]/70">
+                      <p className="text-xs sm:text-sm text-white">
                         Membuka kamera...
                       </p>
                     </div>
                   )}
                 </div>
 
-                <p className="text-xs text-[#6E5B61] text-center">
+                <p className="text-xs text-[var(--text-secondary)] text-center">
                   Pastikan tulisan atau angka di dalam soal terlihat cukup terang dan tidak buram ya.
                 </p>
 
@@ -235,9 +234,9 @@ export function CameraCaptureModal({
                         prev === 'environment' ? 'user' : 'environment'
                       )
                     }
-                    className="btn-editorial inline-flex items-center gap-2 bg-[#F8ECEF] hover:bg-[#EAD8DD]/60 border border-[#EAD8DD] text-xs font-medium text-[#2E2327] min-h-[44px] px-4 py-2.5 rounded-lg cursor-pointer"
+                    className="btn-editorial inline-flex items-center gap-2 bg-white/80 hover:bg-white border border-white text-xs font-medium text-[var(--text-primary)] min-h-[44px] px-4 py-2.5 rounded-xl cursor-pointer"
                   >
-                    <RefreshCw className="w-3.5 h-3.5 text-[#B85D74]" aria-hidden="true" />
+                    <RefreshCw className="w-3.5 h-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
                     <span>Putar Kamera</span>
                   </button>
 
@@ -245,7 +244,7 @@ export function CameraCaptureModal({
                     type="button"
                     onClick={handleSnap}
                     disabled={cameraState !== 'ready'}
-                    className="btn-editorial inline-flex items-center justify-center gap-2 bg-[#B85D74] hover:bg-[#A14D63] disabled:opacity-50 text-[#FDF7F8] text-sm font-medium min-h-[44px] px-6 py-2.5 rounded-lg cursor-pointer"
+                    className="btn-editorial inline-flex items-center justify-center gap-2 glass-accent-surface disabled:opacity-50 text-sm font-medium min-h-[44px] px-6 py-2.5 rounded-xl cursor-pointer"
                   >
                     <Camera className="w-4 h-4" aria-hidden="true" />
                     <span>Jepret Soal Ini</span>

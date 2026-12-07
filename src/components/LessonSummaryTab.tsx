@@ -2,17 +2,21 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   BookMarked,
+  Calculator,
+  CheckCircle2,
   Compass,
   FileText,
-  Library,
   Lightbulb,
+  Plus,
   RefreshCw,
   Sparkles,
+  Target,
 } from 'lucide-react';
 import type {
-  ConcreteExampleItem,
+  LessonSection,
   StudyMood,
   StudyPackage,
+  WorkedExampleItem,
 } from '../types/study';
 import { postStudyApi } from '../utils/apiClient';
 import { MathText } from './MathText';
@@ -22,169 +26,109 @@ interface LessonSummaryTabProps {
   mood?: StudyMood;
 }
 
-interface ExtraAnalogy {
-  analogyTitle: string;
-  analogyText: string;
-}
+const EASE_FLUID = [0.16, 1, 0.3, 1] as const;
 
-const EASE_CALM = [0.22, 1, 0.36, 1] as const;
+function formatFormulaLatex(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.includes('$')) return trimmed;
+  return `$$${trimmed}$$`;
+}
 
 export function LessonSummaryTab({
   studyPackage,
   mood = 'semangat',
 }: LessonSummaryTabProps) {
-  const [extraAnalogies, setExtraAnalogies] = useState<
-    Record<string, ExtraAnalogy>
-  >({});
-  const [extraConcreteList, setExtraConcreteList] = useState<
-    ConcreteExampleItem[]
+  const [simplifiedMap, setSimplifiedMap] = useState<Record<number, string>>({});
+  const [loadingIndex, setLoadingIndex] = useState<number | null>(null);
+  const [errorMap, setErrorMap] = useState<Record<number, string>>({});
+
+  const [extraExample, setExtraExample] = useState<string | null>(null);
+  const [isLoadingExample, setIsLoadingExample] = useState(false);
+  const [exampleError, setExampleError] = useState<string | null>(null);
+
+  const [extraWorkedExamples, setExtraWorkedExamples] = useState<
+    WorkedExampleItem[]
   >([]);
-  const [loadingAnalogyId, setLoadingAnalogyId] = useState<string | null>(null);
-  const [analogyError, setAnalogyError] = useState<Record<string, string>>({});
+  const [isLoadingWorkedExample, setIsLoadingWorkedExample] = useState(false);
+  const [workedExampleError, setWorkedExampleError] = useState<string | null>(
+    null
+  );
 
-  const [simplifiedRecap, setSimplifiedRecap] = useState<string | null>(null);
-  const [isSimplifying, setIsSimplifying] = useState(false);
-  const [simplifyError, setSimplifyError] = useState<string | null>(null);
-
-  const lessonSignature = `${studyPackage.title}::${studyPackage.sections?.length ?? 0}`;
-  const analogyAbortRef = useRef<AbortController | null>(null);
   const simplifyAbortRef = useRef<AbortController | null>(null);
+  const exampleAbortRef = useRef<AbortController | null>(null);
+  const workedAbortRef = useRef<AbortController | null>(null);
+
+  const lessonSignature = `${studyPackage.title}::${studyPackage.topic}`;
 
   useEffect(() => {
-    setExtraAnalogies({});
-    setExtraConcreteList([]);
-    setAnalogyError({});
-    setLoadingAnalogyId(null);
-    setSimplifiedRecap(null);
-    setSimplifyError(null);
-    setIsSimplifying(false);
+    setSimplifiedMap({});
+    setErrorMap({});
+    setLoadingIndex(null);
+    setExtraExample(null);
+    setExampleError(null);
+    setIsLoadingExample(false);
+    setExtraWorkedExamples([]);
+    setWorkedExampleError(null);
+    setIsLoadingWorkedExample(false);
 
     return () => {
-      analogyAbortRef.current?.abort();
-      analogyAbortRef.current = null;
       simplifyAbortRef.current?.abort();
       simplifyAbortRef.current = null;
+      exampleAbortRef.current?.abort();
+      exampleAbortRef.current = null;
+      workedAbortRef.current?.abort();
+      workedAbortRef.current = null;
     };
   }, [lessonSignature]);
 
-  const overview = studyPackage.overview;
-  const studyNotes = studyPackage.studyNotes ?? [];
-  const concreteExamples = [
-    ...(studyPackage.concreteExamples ?? []),
-    ...extraConcreteList,
-  ];
-  const references = studyPackage.references ?? [];
-  const sections = studyPackage.sections ?? [];
-  const examKeyPoints = studyPackage.examKeyPoints ?? [];
-
-  const handleRequestAnalogy = async (
-    sectionId: string,
-    heading: string,
-    paragraphs: string[],
-    previousAnalogy?: string
-  ) => {
-    analogyAbortRef.current?.abort();
-    const controller = new AbortController();
-    analogyAbortRef.current = controller;
-
-    setLoadingAnalogyId(sectionId);
-    setAnalogyError((prev) => {
-      const next = { ...prev };
-      delete next[sectionId];
-      return next;
-    });
-
-    try {
-      const data = await postStudyApi<Partial<ExtraAnalogy>>(
-        '/api/study/analogy',
-        {
-          topic: studyPackage.title || studyPackage.topic,
-          sectionHeading: heading,
-          sectionSummary: (paragraphs ?? []).join(' ').slice(0, 800),
-          previousAnalogy:
-            extraAnalogies[sectionId]?.analogyText ?? previousAnalogy,
-          mood,
-        },
-        undefined,
-        { signal: controller.signal }
-      );
-      if (controller.signal.aborted) return;
-      if (!data.analogyText || !data.analogyText.trim()) {
-        throw new Error('Maaf, belum bisa membuat contoh baru saat ini.');
-      }
-
-      if (sectionId === 'concrete-block') {
-        setExtraConcreteList((prev) => [
-          ...prev,
-          {
-            id: `extra-example-${Date.now()}`,
-            title: data.analogyTitle?.trim() || 'Contoh Nyata Tambahan',
-            scenario: data.analogyText!.trim(),
-            connection: `Nyambung langsung ke inti materi ${studyPackage.title}.`,
-          },
-        ]);
-      } else {
-        setExtraAnalogies((prev) => ({
-          ...prev,
-          [sectionId]: {
-            analogyTitle:
-              data.analogyTitle?.trim() || 'Contoh Sehari-hari Lainnya',
-            analogyText: data.analogyText!.trim(),
-          },
-        }));
-      }
-    } catch (err) {
-      if (
-        controller.signal.aborted ||
-        (err instanceof Error && err.name === 'AbortError')
-      ) {
-        return;
-      }
-      setAnalogyError((prev) => ({
-        ...prev,
-        [sectionId]:
-          err instanceof Error
-            ? err.message
-            : 'Gagal memuat contoh sehari-hari.',
-      }));
-    } finally {
-      if (analogyAbortRef.current === controller) {
-        analogyAbortRef.current = null;
-        setLoadingAnalogyId(null);
-      }
-    }
-  };
-
-  const handleSimplifyExamSummary = async () => {
-    if (isSimplifying) return;
+  const handleSimplify = async (section: LessonSection, idx: number) => {
     simplifyAbortRef.current?.abort();
     const controller = new AbortController();
     simplifyAbortRef.current = controller;
 
-    setIsSimplifying(true);
-    setSimplifyError(null);
+    setLoadingIndex(idx);
+    setErrorMap((prev) => {
+      const next = { ...prev };
+      delete next[idx];
+      return next;
+    });
 
     try {
-      const data = await postStudyApi<{ simplifiedText?: string }>(
+      const baseExplanation = [
+        `Bagian: ${section.heading}`,
+        section.paragraphs.join('\n\n'),
+        section.analogy ? `Contoh Analogi: ${section.analogy}` : '',
+        section.keyTakeaway ? `Inti Bagian: ${section.keyTakeaway}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      const data = await postStudyApi<{
+        simplifiedText?: string;
+        simplifiedExplanation?: string;
+      }>(
         '/api/study/simplify',
         {
-          topic: studyPackage.title || studyPackage.topic,
-          currentSummary:
-            simplifiedRecap ??
-            [
-              studyPackage.introWarm,
-              ...examKeyPoints.map((pt, i) => `${i + 1}. ${pt}`),
-            ].join('\n'),
+          topic: studyPackage.topic || studyPackage.title,
+          currentSummary: baseExplanation,
           mood,
         },
         undefined,
         { signal: controller.signal }
       );
+
       if (controller.signal.aborted) return;
-      if (!data.simplifiedText || !data.simplifiedText.trim()) {
-        throw new Error('Maaf, ringkasan sederhana belum berhasil disusun.');
+
+      const text = (data.simplifiedText ?? data.simplifiedExplanation ?? '').trim();
+      if (!text) {
+        throw new Error('Belum bisa membuat penjelasan tambahan.');
       }
-      setSimplifiedRecap(data.simplifiedText.trim());
+
+      setSimplifiedMap((prev) => ({
+        ...prev,
+        [idx]: text,
+      }));
     } catch (err) {
       if (
         controller.signal.aborted ||
@@ -192,72 +136,429 @@ export function LessonSummaryTab({
       ) {
         return;
       }
-      setSimplifyError(
-        err instanceof Error
-          ? err.message
-          : 'Gagal menyusun versi yang lebih sederhana.'
-      );
+      setErrorMap((prev) => ({
+        ...prev,
+        [idx]:
+          err instanceof Error
+            ? err.message
+            : 'Gagal menyederhanakan penjelasan. Coba sebentar lagi.',
+      }));
     } finally {
       if (simplifyAbortRef.current === controller) {
         simplifyAbortRef.current = null;
-        setIsSimplifying(false);
+        setLoadingIndex(null);
       }
     }
   };
 
+  const firstExampleItem = studyPackage.concreteExamples?.[0];
+  const baseFeaturedExample = firstExampleItem
+    ? `${firstExampleItem.title}: ${firstExampleItem.scenario} — ${firstExampleItem.connection}`
+    : studyPackage.sections.find((s) => s.analogy?.trim())?.analogy ||
+      studyPackage.visualAnalogy?.caption;
+
+  const featuredExample = extraExample || baseFeaturedExample;
+
+  const handleAnotherExample = async () => {
+    if (isLoadingExample) return;
+    exampleAbortRef.current?.abort();
+    const controller = new AbortController();
+    exampleAbortRef.current = controller;
+
+    setIsLoadingExample(true);
+    setExampleError(null);
+
+    try {
+      const data = await postStudyApi<{
+        simplifiedText?: string;
+        simplifiedExplanation?: string;
+      }>(
+        '/api/study/simplify',
+        {
+          topic: studyPackage.topic || studyPackage.title,
+          currentSummary: `Berikan SATU analogi atau contoh kehidupan sehari-hari yang baru dan berbeda untuk topik "${studyPackage.title}". Jangan mengulang contoh ini: ${featuredExample ?? studyPackage.introWarm}`,
+          mood,
+        },
+        undefined,
+        { signal: controller.signal }
+      );
+
+      if (controller.signal.aborted) return;
+      const text = (data.simplifiedText ?? data.simplifiedExplanation ?? '').trim();
+      if (!text) {
+        throw new Error('Belum bisa membuat contoh baru.');
+      }
+      setExtraExample(text);
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        return;
+      }
+      setExampleError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal membuat contoh tambahan. Coba lagi sebentar ya.'
+      );
+    } finally {
+      if (exampleAbortRef.current === controller) {
+        exampleAbortRef.current = null;
+        setIsLoadingExample(false);
+      }
+    }
+  };
+
+  const allWorkedExamples = [
+    ...(studyPackage.workedExamples ?? []),
+    ...extraWorkedExamples,
+  ];
+
+  const handleMoreWorkedExample = async () => {
+    if (isLoadingWorkedExample) return;
+    workedAbortRef.current?.abort();
+    const controller = new AbortController();
+    workedAbortRef.current = controller;
+
+    setIsLoadingWorkedExample(true);
+    setWorkedExampleError(null);
+
+    const hasDasar = allWorkedExamples.some((w) => w.tier === 'Level Dasar');
+    const preferredTier = hasDasar ? 'Level Ujian' : 'Level Dasar';
+
+    const lessonSummary = [
+      studyPackage.overview?.bigPicture ?? studyPackage.introWarm,
+      ...studyPackage.sections
+        .slice(0, 4)
+        .map((s) => `${s.heading}: ${s.keyTakeaway || s.paragraphs[0] || ''}`),
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    try {
+      const data = await postStudyApi<{ workedExample?: WorkedExampleItem }>(
+        '/api/study/worked-example',
+        {
+          topic: studyPackage.title || studyPackage.topic,
+          lessonSummary,
+          existingProblems: allWorkedExamples.map((w) => w.problem),
+          preferredTier,
+          mood,
+        },
+        undefined,
+        { signal: controller.signal }
+      );
+
+      if (controller.signal.aborted) return;
+      if (!data.workedExample) {
+        throw new Error('Contoh soal hitungan baru belum berhasil disusun.');
+      }
+
+      setExtraWorkedExamples((prev) => [...prev, data.workedExample!]);
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        return;
+      }
+      setWorkedExampleError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal membuat contoh soal hitungan baru. Coba sebentar lagi ya.'
+      );
+    } finally {
+      if (workedAbortRef.current === controller) {
+        workedAbortRef.current = null;
+        setIsLoadingWorkedExample(false);
+      }
+    }
+  };
+
+  const overview = studyPackage.overview;
+  const studyNotes = studyPackage.studyNotes ?? [];
+  const examKeyPoints = studyPackage.examKeyPoints ?? [];
+  const references = studyPackage.references ?? [];
+
   return (
     <article className="space-y-8">
-      {/* Editorial Article Header */}
-      <header className="pb-5 border-b border-[#F0E6E4]">
-        <p className="text-xs font-medium tracking-wide text-[#756769]">
-          {studyPackage.subjectContext}
-          {studyPackage.focus ? ` · Fokus: ${studyPackage.focus}` : ''}
+      {/* Lesson Header */}
+      <header className="space-y-2.5 pb-5 border-b border-[var(--border-hairline)]">
+        <p className="text-xs font-semibold tracking-wide text-[var(--accent-matcha)]">
+          <MathText text={studyPackage.subjectContext} />
         </p>
-        <h2 className="mt-2 font-serif text-2xl sm:text-[30px] font-medium text-[#2D2627] leading-tight text-balance">
+
+        <h1 className="font-serif text-2xl sm:text-[32px] font-medium text-[var(--text-primary)] leading-[1.2] tracking-[-0.015em] text-balance">
           <MathText text={studyPackage.title} />
-        </h2>
-        <p className="mt-3 max-w-prose text-[15px] sm:text-base leading-relaxed text-[#756769]">
+        </h1>
+
+        <div className="max-w-[66ch] text-[16px] leading-[1.68] text-[var(--text-secondary)]">
           <MathText text={studyPackage.introWarm} />
-        </p>
+        </div>
       </header>
 
-      {/* Gambaran Umum (Big Picture Overview) */}
-      {overview && (
+      {/* Featured "Contoh Nyata Biar Kebayang" */}
+      {featuredExample && (
         <section
-          aria-labelledby="lesson-overview-title"
-          className="bg-[#F7EFEF] border border-[#E5D6D3] rounded-xl p-5 sm:p-6 space-y-4"
+          aria-labelledby="featured-example-heading"
+          data-testid="real-world-example-box"
+          className="glass-warm-callout p-5 sm:p-6 space-y-3"
         >
-          <div className="flex items-center gap-2.5">
-            <Compass className="w-4 h-4 text-[#B36274]" aria-hidden="true" />
-            <h3
-              id="lesson-overview-title"
-              className="font-serif text-lg sm:text-xl font-medium text-[#2D2627]"
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#A64D37]">
+              <Lightbulb
+                className="w-4 h-4 shrink-0 text-[#D47259]"
+                aria-hidden="true"
+              />
+              <span id="featured-example-heading">
+                Contoh Nyata Biar Kebayang
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleAnotherExample()}
+              disabled={isLoadingExample}
+              data-testid="another-example-btn"
+              className="btn-spatial inline-flex items-center gap-1.5 text-xs font-semibold text-[#A64D37] hover:text-[var(--text-primary)] bg-white border border-[#D47259]/25 rounded-full min-h-[34px] px-3.5 cursor-pointer disabled:opacity-60"
             >
-              Gambaran Umum Materi
-            </h3>
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${isLoadingExample ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>
+                {isLoadingExample ? 'Mencari Contoh Baru...' : 'Beri Contoh Lain'}
+              </span>
+            </button>
           </div>
 
-          <p className="max-w-prose text-[15px] leading-relaxed text-[#2D2627]">
-            <MathText text={overview.bigPicture} />
+          <motion.div
+            key={featuredExample}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 1.0, ease: EASE_FLUID }}
+            className="max-w-[66ch] text-[15.5px] leading-[1.7] text-[var(--text-primary)]"
+          >
+            <MathText text={featuredExample} />
+          </motion.div>
+
+          {exampleError && (
+            <p role="alert" className="text-xs text-[#A64D37]">
+              {exampleError}
+            </p>
+          )}
+        </section>
+      )}
+
+      {/* Tiered Worked Examples ("Contoh Soal & Cara Hitungnya") */}
+      <section
+        aria-labelledby="worked-examples-heading"
+        data-testid="worked-examples-section"
+        className="space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex-1 min-w-[220px] space-y-0.5">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--accent-matcha)]">
+              <Calculator className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <h2 id="worked-examples-heading">
+                Contoh Soal &amp; Cara Hitungnya
+              </h2>
+            </div>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              Pengerjaan langkah demi langkah lengkap dengan diketahui, rumus, dan penjelasan.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleMoreWorkedExample()}
+            disabled={isLoadingWorkedExample}
+            data-testid="more-worked-example-btn"
+            className="btn-spatial inline-flex items-center gap-1.5 bg-[#E6EFF5] hover:bg-[#DCE9F2] border border-[#3F6885]/25 text-xs font-semibold text-[#1F2421] min-h-[38px] px-4 rounded-full cursor-pointer disabled:opacity-60 whitespace-nowrap"
+          >
+            {isLoadingWorkedExample ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#3B6984]" aria-hidden="true" />
+            ) : (
+              <Plus className="w-3.5 h-3.5 text-[#3B6984]" aria-hidden="true" />
+            )}
+            <span>
+              {isLoadingWorkedExample
+                ? 'Menyusun Soal Hitungan...'
+                : 'Beri Contoh Soal Hitungan Lain'}
+            </span>
+          </button>
+        </div>
+
+        {workedExampleError && (
+          <p
+            role="alert"
+            className="text-xs text-[#A64D37] bg-[#F5EAE6] border border-[#D47259]/35 rounded-2xl px-4 py-2.5"
+          >
+            {workedExampleError}
           </p>
+        )}
+
+        {allWorkedExamples.length === 0 ? (
+          <div className="bg-[#FAF9F5] border border-[var(--border-hairline)] rounded-2xl p-5 text-sm text-[var(--text-secondary)]">
+            Materi ini berfokus pada pemahaman konsep. Klik{' '}
+            <span className="font-semibold text-[var(--text-primary)]">
+              &ldquo;Beri Contoh Soal Hitungan Lain&rdquo;
+            </span>{' '}
+            di atas jika ingin dibuatkan contoh soal terapan langkah demi langkah.
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {allWorkedExamples.map((example, exIdx) => {
+              const isExamTier = example.tier === 'Level Ujian';
+              return (
+                <motion.div
+                  key={example.id || `we-${exIdx}`}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 1.0, ease: EASE_FLUID }}
+                  data-testid={`worked-example-card-${exIdx}`}
+                  className="bg-[#FAF9F5] border border-[var(--border-hairline)] rounded-2xl p-5 sm:p-6 space-y-4"
+                >
+                  {/* Header + Tier Badge */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-hairline)]">
+                    <h3 className="font-serif text-lg font-medium text-[var(--text-primary)]">
+                      <MathText text={example.title} />
+                    </h3>
+                    <span
+                      className={`inline-flex items-center rounded-full px-3 py-0.5 text-[11px] font-semibold border ${
+                        isExamTier
+                          ? 'bg-[#F5EAE6] text-[#A64D37] border-[#D47259]/30'
+                          : 'bg-[#E8F0EA] text-[#3D684A] border-[#4A7C59]/25'
+                      }`}
+                    >
+                      {example.tier}
+                    </span>
+                  </div>
+
+                  {/* Problem */}
+                  <div className="bg-white border border-[var(--border-hairline)] rounded-2xl p-4 space-y-1">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-matcha)]">
+                      Soal
+                    </p>
+                    <div className="text-[15px] leading-relaxed font-medium text-[var(--text-primary)]">
+                      <MathText text={example.problem} />
+                    </div>
+                  </div>
+
+                  {/* Diketahui & Ditanya */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="bg-[#E6EFF5]/65 border border-[#3F6885]/18 rounded-2xl p-3.5 space-y-1.5">
+                      <p className="text-xs font-semibold text-[#3B6984]">
+                        Diketahui
+                      </p>
+                      <ul className="space-y-1 text-xs sm:text-[13px] text-[var(--text-primary)] list-disc pl-4 marker:text-[#3B6984]">
+                        {example.givenAndAsked.given.map((item, gIdx) => (
+                          <li key={gIdx}>
+                            <MathText text={item} />
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="bg-[#F7F1DF]/75 border border-[#967E36]/18 rounded-2xl p-3.5 space-y-1.5">
+                      <p className="text-xs font-semibold text-[#8A6D22]">
+                        Ditanya
+                      </p>
+                      <div className="text-xs sm:text-[13px] leading-relaxed text-[var(--text-primary)] font-medium">
+                        <MathText text={example.givenAndAsked.asked} />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Rumus & Konsep Inti */}
+                  <div className="bg-white border border-[var(--border-hairline)] rounded-2xl p-4 space-y-1.5">
+                    <p className="text-xs font-semibold text-[var(--accent-matcha)]">
+                      Rumus &amp; Konsep Inti
+                    </p>
+                    <div className="text-[15.5px] text-[var(--text-primary)] overflow-x-auto py-0.5">
+                      <MathText
+                        text={formatFormulaLatex(
+                          example.formulaConcept.formulaLatex
+                        )}
+                      />
+                    </div>
+                    {example.formulaConcept.symbolMeanings && (
+                      <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                        <MathText text={example.formulaConcept.symbolMeanings} />
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Numbered Step-by-Step Calculation */}
+                  <div className="space-y-2.5">
+                    <p className="text-xs font-semibold text-[var(--text-secondary)]">
+                      Cara Hitung Langkah demi Langkah
+                    </p>
+                    <ol className="space-y-2.5">
+                      {example.steps.map((step, sIdx) => (
+                        <li
+                          key={sIdx}
+                          className="bg-white border border-[var(--border-hairline)] rounded-2xl p-3.5 flex items-start gap-3"
+                        >
+                          <span className="font-mono text-xs font-semibold text-white bg-[var(--accent-matcha)] rounded-lg w-6 h-6 flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
+                            {step.stepNumber || sIdx + 1}
+                          </span>
+                          <div className="flex-1 min-w-0 space-y-1">
+                            {step.expression && (
+                              <div className="font-mono text-sm text-[var(--text-primary)] overflow-x-auto">
+                                <MathText text={step.expression} />
+                              </div>
+                            )}
+                            <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] leading-relaxed">
+                              <MathText text={step.why} />
+                            </p>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+
+                  {/* Boxed Final Answer */}
+                  <div className="bg-[#E8F0EA] border border-[#4A7C59]/30 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#3D684A]">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>Jawaban Akhir</span>
+                    </span>
+                    <div className="font-serif text-base sm:text-lg font-medium text-[var(--text-primary)]">
+                      <MathText text={example.finalAnswer} />
+                    </div>
+                  </div>
+                </motion.div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Gambaran Umum */}
+      {overview && (
+        <section
+          aria-labelledby="overview-heading"
+          className="spatial-sky-callout p-5 sm:p-6 space-y-3.5"
+        >
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#3B6984]">
+            <Compass className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span id="overview-heading">Gambaran Umum</span>
+          </div>
+
+          <div className="max-w-[66ch] text-[15.5px] leading-[1.7] text-[var(--text-primary)]">
+            <MathText text={overview.bigPicture} />
+          </div>
 
           {overview.learningGoals.length > 0 && (
-            <div className="space-y-2 pt-1">
-              <p className="text-xs font-semibold text-[#B36274]">
-                Setelah selesai membaca, kamu bakal paham:
+            <div className="bg-white/90 border border-[#E6E7E1] rounded-2xl p-4 space-y-2">
+              <p className="text-xs font-semibold text-[var(--text-secondary)]">
+                Target Pemahaman Utama
               </p>
-              <ul className="space-y-2 text-sm leading-relaxed text-[#2D2627]">
+              <ul className="space-y-1.5 text-[14px] leading-relaxed text-[var(--text-primary)] list-disc pl-4 marker:text-[var(--accent-matcha)]">
                 {overview.learningGoals.map((goal, idx) => (
-                  <li key={idx} className="flex items-start gap-2.5">
-                    <span
-                      aria-hidden="true"
-                      className="font-mono text-xs font-semibold text-[#B36274] mt-0.5 tabular-nums shrink-0"
-                    >
-                      {String(idx + 1).padStart(2, '0')}.
-                    </span>
-                    <span>
-                      <MathText text={goal} />
-                    </span>
+                  <li key={idx}>
+                    <MathText text={goal} />
                   </li>
                 ))}
               </ul>
@@ -265,50 +566,36 @@ export function LessonSummaryTab({
           )}
 
           {overview.prerequisiteHint && (
-            <p className="text-xs sm:text-[13px] text-[#756769] border-t border-[#E5D6D3] pt-3">
-              <span className="font-semibold text-[#2D2627]">Modal awal: </span>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              <span className="font-semibold text-[#3B6984]">Modal awal:</span>{' '}
               <MathText text={overview.prerequisiteHint} />
             </p>
           )}
         </section>
       )}
 
-      {/* Isi Catatan (Structured Study Notes) */}
+      {/* Isi Catatan Inti */}
       {studyNotes.length > 0 && (
-        <section
-          aria-labelledby="study-notes-title"
-          className="bg-[#FAF5F4]/85 border border-[#E5D6D3] rounded-xl p-5 sm:p-6 space-y-4"
-        >
-          <div className="flex items-center gap-2.5">
-            <FileText className="w-4 h-4 text-[#B36274]" aria-hidden="true" />
-            <h3
-              id="study-notes-title"
-              className="font-serif text-lg sm:text-xl font-medium text-[#2D2627]"
-            >
-              Isi Catatan Inti
-            </h3>
+        <section aria-labelledby="study-notes-heading" className="space-y-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--accent-matcha)]">
+            <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <h2 id="study-notes-heading">Isi Catatan Inti</h2>
           </div>
-          <p className="text-xs sm:text-sm text-[#756769]">
-            Rangkuman catatan padat yang siap kamu baca ulang cepat sebelum kuis
-            atau ujian.
-          </p>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {studyNotes.map((note, idx) => (
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            {studyNotes.map((note) => (
               <div
                 key={note.id}
-                className="bg-[#FFFDFB] border border-[#E5D6D3] rounded-xl p-4 sm:p-5 space-y-2"
+                className="bg-[#FAF9F5] border border-[var(--border-hairline)] rounded-2xl p-4 space-y-1.5"
               >
-                <p className="text-xs font-semibold text-[#B36274]">
-                  Catatan {String(idx + 1).padStart(2, '0')} · <MathText text={note.label} />
+                <p className="font-serif text-base font-medium text-[var(--text-primary)]">
+                  <MathText text={note.label} />
                 </p>
-                <p className="text-sm leading-relaxed text-[#2D2627]">
+                <div className="text-[14px] leading-relaxed text-[var(--text-secondary)]">
                   <MathText text={note.content} />
-                </p>
+                </div>
                 {note.highlight && (
-                  <p className="text-xs text-[#756769] border-t border-[#F0E6E4] pt-2">
-                    <span className="font-semibold text-[#2D2627]">
-                      Sorotan:{' '}
-                    </span>
+                  <p className="text-xs font-semibold text-[var(--accent-matcha)] pt-0.5">
                     <MathText text={note.highlight} />
                   </p>
                 )}
@@ -318,187 +605,98 @@ export function LessonSummaryTab({
         </section>
       )}
 
-      {/* Dedicated Contoh Nyata Biar Kebayang Callout Block */}
-      {concreteExamples.length > 0 && (
-        <section
-          aria-labelledby="concrete-examples-title"
-          data-testid="concrete-examples-block"
-          className="bg-[#F7EFEF] border border-[#E5D6D3] rounded-xl p-5 sm:p-6 space-y-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <Sparkles className="w-4 h-4 text-[#B36274]" aria-hidden="true" />
-              <h3
-                id="concrete-examples-title"
-                className="font-serif text-lg sm:text-xl font-medium text-[#2D2627]"
-              >
-                Contoh Nyata Biar Kebayang
-              </h3>
-            </div>
-
-            <button
-              type="button"
-              data-testid="beri-contoh-lain-btn"
-              onClick={() =>
-                void handleRequestAnalogy(
-                  'concrete-block',
-                  studyPackage.title,
-                  [
-                    studyPackage.overview?.bigPicture ?? studyPackage.introWarm,
-                    ...concreteExamples.map((ex) => ex.scenario),
-                  ],
-                  concreteExamples[concreteExamples.length - 1]?.scenario
-                )
-              }
-              disabled={loadingAnalogyId === 'concrete-block'}
-              className="btn-editorial inline-flex items-center gap-1.5 bg-[#FFFDFB] hover:bg-[#F4E6E8] border border-[#E5D6D3] text-xs font-medium text-[#B36274] hover:text-[#9E5162] min-h-[36px] px-3 py-1.5 rounded-lg cursor-pointer disabled:opacity-60 whitespace-nowrap"
-            >
-              <RefreshCw
-                className={`w-3.5 h-3.5 ${
-                  loadingAnalogyId === 'concrete-block' ? 'animate-spin' : ''
-                }`}
-                aria-hidden="true"
-              />
-              <span>
-                {loadingAnalogyId === 'concrete-block'
-                  ? 'Mencari contoh...'
-                  : 'Beri Contoh Lain'}
-              </span>
-            </button>
-          </div>
-
-          <div className="space-y-3">
-            <AnimatePresence initial={false}>
-              {concreteExamples.map((example, idx) => (
-                <motion.div
-                  key={example.id}
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  exit={{ opacity: 0, height: 0 }}
-                  transition={{ duration: 0.3, ease: EASE_CALM }}
-                  className="overflow-hidden"
-                >
-                  <div className="bg-[#FFFDFB] border border-[#E5D6D3] rounded-lg p-4 space-y-1.5">
-                    <p className="text-xs font-semibold text-[#5C7A6B]">
-                      Skenario {String(idx + 1).padStart(2, '0')} · <MathText text={example.title} />
-                    </p>
-                    <p className="text-sm leading-relaxed text-[#2D2627]">
-                      <MathText text={example.scenario} />
-                    </p>
-                    <p className="text-xs text-[#756769] border-t border-[#F0E6E4] pt-2">
-                      <span className="font-semibold text-[#B36274]">
-                        Nyambungnya ke materi:{' '}
-                      </span>
-                      <MathText text={example.connection} />
-                    </p>
-                  </div>
-                </motion.div>
-              ))}
-            </AnimatePresence>
-          </div>
-
-          {analogyError['concrete-block'] && (
-            <p role="alert" className="text-xs text-[#9E5162]">
-              {analogyError['concrete-block']}
-            </p>
-          )}
-        </section>
-      )}
-
-      {/* Lesson Sections */}
+      {/* Deep Narrative Study Sections */}
       <div className="space-y-8">
-        {sections.map((section) => {
-          const extra = extraAnalogies[section.id];
-          const isFetching = loadingAnalogyId === section.id;
-          const errMsg = analogyError[section.id];
-          const paragraphs = section.paragraphs ?? [];
+        {studyPackage.sections.map((section, idx) => {
+          const simplifiedText = simplifiedMap[idx];
+          const isLoadingSection = loadingIndex === idx;
+          const errMsg = errorMap[idx];
 
           return (
             <section
-              key={section.id}
-              className="space-y-4 pb-7 border-b border-[#F0E6E4] last:border-b-0 last:pb-0"
+              key={section.id || `${section.heading}-${idx}`}
+              className="space-y-4 pt-6 border-t border-[var(--border-hairline)] first:pt-2 first:border-t-0"
             >
-              <h3 className="font-serif text-xl sm:text-[22px] font-medium text-[#2D2627] leading-snug">
-                <MathText text={section.heading} />
-              </h3>
+              <div className="flex items-baseline gap-2.5">
+                <span className="font-mono text-xs font-semibold text-[var(--accent-matcha)] tabular-nums shrink-0">
+                  {String(idx + 1).padStart(2, '0')}.
+                </span>
+                <h2 className="font-serif text-xl sm:text-2xl font-medium text-[var(--text-primary)] leading-snug tracking-[-0.01em]">
+                  <MathText text={section.heading} />
+                </h2>
+              </div>
 
-              <div className="max-w-prose space-y-3.5 text-[15px] sm:text-[15.5px] leading-[1.78] text-[#2D2627]">
-                {paragraphs.map((para, idx) => (
-                  <p key={idx}>
+              <div className="space-y-3.5 max-w-[66ch]">
+                {section.paragraphs.map((para, pIdx) => (
+                  <div
+                    key={pIdx}
+                    className="text-[16px] leading-[1.68] text-[var(--text-primary)]"
+                  >
                     <MathText text={para} />
-                  </p>
+                  </div>
                 ))}
               </div>
 
-              {/* Everyday Analogy Box (Clean Hairline Frame, Zero Thick Left Bar) */}
               {section.analogy && (
-                <div className="max-w-prose bg-[#F7EFEF] border border-[#E5D6D3] rounded-xl p-5 space-y-1.5">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#B36274]">
-                    <Lightbulb className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Analogi Sehari-hari</span>
-                  </div>
-                  <p className="text-[14.5px] leading-relaxed text-[#2D2627]">
-                    <MathText text={section.analogy} />
+                <div className="spatial-butter-callout p-4 max-w-[66ch]">
+                  <p className="text-xs font-semibold text-[#8A6D22] mb-1">
+                    Biar Kebayang (Analogi)
                   </p>
+                  <div className="text-[15px] leading-relaxed text-[var(--text-primary)]">
+                    <MathText text={section.analogy} />
+                  </div>
                 </div>
               )}
 
               {section.keyTakeaway && (
-                <p className="max-w-prose text-sm text-[#756769]">
-                  <span className="font-semibold text-[#2D2627]">
-                    Intinya:{' '}
-                  </span>
-                  <MathText text={section.keyTakeaway} />
-                </p>
+                <div className="max-w-[66ch] spatial-matcha-callout p-4">
+                  <p className="text-xs leading-relaxed text-[var(--text-primary)]">
+                    <span className="font-semibold text-[#3D684A]">
+                      Inti bagian ini:{' '}
+                    </span>
+                    <MathText text={section.keyTakeaway} />
+                  </p>
+                </div>
               )}
 
-              {/* Action: Beri Contoh Lain */}
+              {/* Adaptive Clarification Trigger */}
               <div className="pt-0.5">
                 <button
                   type="button"
-                  onClick={() =>
-                    handleRequestAnalogy(
-                      section.id,
-                      section.heading,
-                      section.paragraphs,
-                      section.analogy
-                    )
-                  }
-                  disabled={isFetching}
-                  className="btn-editorial inline-flex items-center justify-center gap-2 text-xs sm:text-sm font-medium text-[#B36274] hover:text-[#9E5162] bg-[#FFFDFB] hover:bg-[#F7EFEF] border border-[#E5D6D3] min-h-[40px] px-4 py-2 rounded-lg cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  onClick={() => void handleSimplify(section, idx)}
+                  disabled={isLoadingSection}
+                  data-testid={`simplify-section-btn-${idx}`}
+                  className="btn-spatial inline-flex items-center gap-1.5 text-xs font-semibold text-[#3D684A] hover:text-[var(--text-primary)] bg-[#E8F0EA] hover:bg-[#DCE9DF] border border-[#4A7C59]/20 rounded-full min-h-[38px] px-4 py-1.5 cursor-pointer disabled:opacity-60"
                 >
-                  <RefreshCw
-                    className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`}
-                    aria-hidden="true"
-                  />
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>
-                    {isFetching ? 'Mencari contoh lain...' : 'Beri Contoh Lain'}
+                    {isLoadingSection
+                      ? 'Menyederhanakan penjelasan...'
+                      : 'Jelaskan Lebih Sederhana Lagi'}
                   </span>
                 </button>
               </div>
 
               {errMsg && (
-                <p role="alert" className="text-xs text-[#9E5162]">
+                <p role="alert" className="text-xs text-[#A64D37]">
                   {errMsg}
                 </p>
               )}
 
               <AnimatePresence initial={false}>
-                {extra && (
+                {simplifiedText && (
                   <motion.div
                     initial={{ opacity: 0, height: 0 }}
                     animate={{ opacity: 1, height: 'auto' }}
                     exit={{ opacity: 0, height: 0 }}
-                    transition={{ duration: 0.3, ease: EASE_CALM }}
-                    className="overflow-hidden max-w-prose"
+                    transition={{ duration: 1.0, ease: EASE_FLUID }}
+                    className="overflow-hidden"
                   >
-                    <div className="bg-[#FAF5F4] border border-[#B36274]/35 rounded-xl p-5 space-y-1.5">
-                      <p className="text-xs font-semibold text-[#B36274]">
-                        <MathText text={extra.analogyTitle} />
+                    <div className="max-w-[66ch] bg-[#FAF9F5] border border-[var(--border-hairline)] rounded-2xl p-4 text-[15px] leading-[1.68] text-[var(--text-primary)] space-y-1">
+                      <p className="text-xs font-semibold text-[var(--accent-matcha)]">
+                        Versi Lebih Sederhana:
                       </p>
-                      <p className="text-[14.5px] leading-relaxed text-[#2D2627]">
-                        <MathText text={extra.analogyText} />
-                      </p>
+                      <MathText text={simplifiedText} />
                     </div>
                   </motion.div>
                 )}
@@ -508,127 +706,64 @@ export function LessonSummaryTab({
         })}
       </div>
 
-      {/* Sumber Rujukan Lintas Bacaan (Buku, Jurnal, & Majalah) */}
-      {references.length > 0 && (
-        <aside
-          aria-labelledby="cross-sources-title"
-          className="bg-[#FAF5F4]/85 border border-[#E5D6D3] rounded-xl p-5 sm:p-6 space-y-4"
-        >
-          <div className="flex items-center gap-2.5">
-            <Library className="w-4 h-4 text-[#B36274]" aria-hidden="true" />
-            <h3
-              id="cross-sources-title"
-              className="font-serif text-lg sm:text-xl font-medium text-[#2D2627]"
-            >
-              Sumber Rujukan Lintas Bacaan (Buku, Jurnal, &amp; Majalah)
-            </h3>
-          </div>
-          <p className="text-xs sm:text-sm text-[#756769]">
-            Materi di atas dirangkum dengan memadukan sudut pandang buku teks,
-            riset jurnal ilmiah, dan liputan majalah populer supaya tetap akurat
-            namun gampang dicerna.
-          </p>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {references.map((ref) => (
-              <div
-                key={ref.id}
-                className="bg-[#FFFDFB] border border-[#E5D6D3] rounded-xl p-4 space-y-1.5"
-              >
-                <p className="text-[11px] font-semibold tracking-wide uppercase text-[#B36274]">
-                  {ref.sourceType} · {ref.authorOrPublisher}
-                </p>
-                <h4 className="font-serif text-base font-medium text-[#2D2627] leading-snug">
-                  <MathText text={ref.title} />
-                </h4>
-                <p className="text-xs sm:text-[13.5px] leading-relaxed text-[#756769]">
-                  <MathText text={ref.insight} />
-                </p>
-              </div>
-            ))}
-          </div>
-        </aside>
-      )}
-
-      {/* Poin Penting yang Sering Keluar di Ujian Callout Box + Jelaskan Lebih Sederhana Lagi */}
+      {/* Matcha Highlight: Poin Penting yang Sering Keluar di Ujian */}
       {examKeyPoints.length > 0 && (
-        <aside
-          aria-labelledby="exam-key-points-title"
-          className="bg-[#F7EFEF] border border-[#E5D6D3] rounded-xl p-5 sm:p-6 space-y-4"
+        <section
+          aria-labelledby="exam-keypoints-heading"
+          className="spatial-matcha-callout p-5 sm:p-6 space-y-3"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5">
-              <BookMarked
-                className="w-4 h-4 text-[#B36274]"
-                aria-hidden="true"
-              />
-              <h3
-                id="exam-key-points-title"
-                className="font-serif text-lg sm:text-xl font-medium text-[#2D2627]"
-              >
-                Poin Penting yang Sering Keluar di Ujian
-              </h3>
-            </div>
-
-            <button
-              type="button"
-              data-testid="simplify-summary-btn"
-              onClick={() => void handleSimplifyExamSummary()}
-              disabled={isSimplifying}
-              className="btn-editorial inline-flex items-center gap-1.5 bg-[#FFFDFB] hover:bg-[#F4E6E8] border border-[#E5D6D3] text-xs font-medium text-[#B36274] hover:text-[#9E5162] min-h-[36px] px-3 py-1.5 rounded-lg cursor-pointer disabled:opacity-60 whitespace-nowrap"
-            >
-              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>
-                {isSimplifying
-                  ? 'Menyederhanakan...'
-                  : 'Jelaskan Lebih Sederhana Lagi'}
-              </span>
-            </button>
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#3D684A]">
+            <Target className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <h2 id="exam-keypoints-heading">
+              Poin Penting yang Sering Keluar di Ujian
+            </h2>
           </div>
-
-          <ul className="space-y-2.5 text-[14.5px] leading-relaxed text-[#2D2627]">
-            {examKeyPoints.map((point, index) => (
-              <li key={index} className="flex items-start gap-3">
-                <span
-                  aria-hidden="true"
-                  className="font-mono text-xs text-[#B36274] font-semibold mt-1 tabular-nums shrink-0"
-                >
-                  {String(index + 1).padStart(2, '0')}.
-                </span>
-                <span>
-                  <MathText text={point} />
-                </span>
+          <ul className="space-y-2 text-[15px] leading-relaxed text-[var(--text-primary)] list-disc pl-5 marker:text-[var(--accent-matcha)]">
+            {examKeyPoints.map((pt, idx) => (
+              <li key={idx}>
+                <MathText text={pt} />
               </li>
             ))}
           </ul>
+        </section>
+      )}
 
-          {simplifyError && (
-            <p role="alert" className="text-xs text-[#9E5162]">
-              {simplifyError}
-            </p>
-          )}
-
-          <AnimatePresence initial={false}>
-            {simplifiedRecap && (
-              <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={{ duration: 0.3, ease: EASE_CALM }}
-                data-testid="simplified-summary-box"
-                className="overflow-hidden"
+      {/* Multi-Source Synthesis References */}
+      {references.length > 0 && (
+        <section
+          aria-labelledby="sources-heading"
+          className="pt-5 border-t border-[var(--border-hairline)] space-y-3"
+        >
+          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-secondary)]">
+            <BookMarked
+              className="w-4 h-4 text-[var(--accent-matcha)] shrink-0"
+              aria-hidden="true"
+            />
+            <h2 id="sources-heading">Sumber Rujukan Pembelajaran</h2>
+          </div>
+          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            {references.map((src) => (
+              <li
+                key={src.id}
+                className="bg-[#FAF9F5] border border-[var(--border-hairline)] rounded-2xl px-3.5 py-2.5 space-y-0.5"
               >
-                <div className="bg-[#FFFDFB] border border-[#5C7A6B]/40 rounded-lg p-4 space-y-1.5">
-                  <p className="text-xs font-semibold text-[#5C7A6B]">
-                    Versi Lebih Sederhana Biar Langsung Klik
+                <p className="font-semibold text-[var(--text-primary)]">
+                  [{src.sourceType}] <MathText text={src.title} />
+                </p>
+                {src.authorOrPublisher && (
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    {src.authorOrPublisher}
                   </p>
-                  <div className="text-sm leading-relaxed text-[#2D2627] whitespace-pre-line">
-                    <MathText text={simplifiedRecap} />
-                  </div>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </aside>
+                )}
+                {src.insight && (
+                  <p className="text-[var(--text-secondary)] leading-relaxed pt-0.5">
+                    <MathText text={src.insight} />
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </article>
   );

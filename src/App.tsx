@@ -1,38 +1,38 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   BookOpen,
   Compass,
-  Layers,
-  MessageCircle,
-  Pause,
   PenTool,
-  Play,
+  Target,
 } from 'lucide-react';
 import type {
   InputWorkspaceMode,
   LensImageAttachment,
   LensSolution,
   NoteAttachment,
-  RecentStudyTopic,
   StudyBuddyMode,
+  StudyCheckpointItem,
   StudyMood,
   StudyPackage,
   StudyTab,
   UserStudyProfile,
 } from './types/study';
 import {
-  addRecentStudyTopic,
   DEFAULT_ENCOURAGEMENT_NOTE,
+  getCheckpointLabelForTab,
   getDefaultAutostartProfile,
-  parseRecentStudyTopics,
+  parseStudyCheckpoints,
   parseStudyMood,
   parseStudyProfile,
   safeGetStorageItem,
   safeSetStorageItem,
+  STARTER_STUDY_CHECKPOINTS,
+  upsertStudyCheckpoint,
 } from './utils/studyLogic';
 import {
+  normalizeExamPrediction,
   normalizeFlashcards,
   normalizeLensSolution,
   normalizeMindmap,
@@ -43,64 +43,36 @@ import {
 } from './utils/studyNormalizer';
 import { postStudyApi } from './utils/apiClient';
 import { useStudyDeskControls } from './hooks/useStudyDeskControls';
-import { SAMPLE_STUDY_PACKAGE } from './data/sampleLesson';
+import {
+  SAMPLE_STEM_PHYSICS_PACKAGE,
+  SAMPLE_STUDY_PACKAGE,
+} from './data/sampleLesson';
 import { SAMPLE_LENS_SOLUTION } from './data/sampleLens';
 import { AmbientBlushBackdrop } from './components/AmbientBlushBackdrop';
 import { OnboardingCard } from './components/OnboardingCard';
 import { HeaderBar } from './components/HeaderBar';
 import { StudyInputPanel } from './components/StudyInputPanel';
-import { BentoDeskSidebar } from './components/BentoDeskSidebar';
+import { FloatingBottomDock } from './components/FloatingBottomDock';
 import { StudyLoadingState } from './components/StudyLoadingState';
 import { LessonSummaryTab } from './components/LessonSummaryTab';
 import { MindmapTab } from './components/MindmapTab';
-import { FlashcardsTab } from './components/FlashcardsTab';
-import { PracticeQuizTab } from './components/PracticeQuizTab';
+import { ExamPredictionTab } from './components/ExamPredictionTab';
+import { PracticeAndFlashcardsTab } from './components/PracticeAndFlashcardsTab';
 import { ChatAiPanel } from './components/ChatAiPanel';
 import { LensSolutionView } from './components/LensSolutionView';
 import { EncouragementModal } from './components/EncouragementModal';
 import { ConceptAnimatorCard } from './components/ConceptAnimatorCard';
 import { VisualAnalogyCard } from './components/VisualAnalogyCard';
-import { DockedMiniControls } from './components/DockedMiniControls';
 
 const PROFILE_STORAGE_KEY = 'lembar_belajar_profile_v1';
 const NOTE_STORAGE_KEY = 'lembar_belajar_note_v1';
 const NOTE_UNREAD_STORAGE_KEY = 'lembar_belajar_note_unread_v1';
 const MOOD_STORAGE_KEY = 'lembar_belajar_mood_v1';
-const RECENT_TOPICS_STORAGE_KEY = 'lembar_belajar_recent_v1';
+const CHECKPOINTS_STORAGE_KEY = 'lembar_belajar_checkpoints_v1';
 const RECENT_CACHE_STORAGE_KEY = 'lembar_belajar_recent_cache_v1';
-const EASE_CALM = [0.22, 1, 0.36, 1] as const;
+const EASE_FLUID = [0.16, 1, 0.3, 1] as const;
 
-const STARTER_RECENT_TOPICS: RecentStudyTopic[] = [
-  {
-    id: 'starter-sel',
-    topic: SAMPLE_STUDY_PACKAGE.topic,
-    title: 'Sel & Organel',
-    subjectContext: 'Biologi Sel',
-    updatedAt: 1,
-    isSample: true,
-  },
-  {
-    id: 'starter-newton',
-    topic: 'Fisika Dasar: Hukum Newton & Gaya Gesek',
-    title: 'Hukum Newton & Gaya Gesek',
-    subjectContext: 'Fisika Dasar',
-    updatedAt: 2,
-  },
-  {
-    id: 'starter-akuntansi',
-    topic: 'Pengantar Akuntansi: Persamaan Dasar',
-    title: 'Persamaan Dasar Akuntansi',
-    subjectContext: 'Akuntansi',
-    updatedAt: 3,
-  },
-  {
-    id: 'starter-hukum',
-    topic: 'Hukum Perdata: Perikatan & Kontrak',
-    title: 'Perikatan & Kontrak',
-    subjectContext: 'Hukum Perdata',
-    updatedAt: 4,
-  },
-];
+type ActiveSurfaceView = 'home' | 'lesson' | 'lens' | 'chat';
 
 interface GeneratePayload {
   topic: string;
@@ -174,22 +146,29 @@ export default function App() {
     parseStudyMood(safeGetStorageItem(MOOD_STORAGE_KEY))
   );
   const [isCelebrating, setIsCelebrating] = useState(false);
-  const [recentTopics, setRecentTopics] = useState<RecentStudyTopic[]>(() => {
-    const parsed = parseRecentStudyTopics(
-      safeGetStorageItem(RECENT_TOPICS_STORAGE_KEY)
+
+  const [studyCheckpoints, setStudyCheckpoints] = useState<
+    StudyCheckpointItem[]
+  >(() => {
+    const parsed = parseStudyCheckpoints(
+      safeGetStorageItem(CHECKPOINTS_STORAGE_KEY)
     );
-    return parsed.length > 0 ? parsed : STARTER_RECENT_TOPICS;
+    return parsed.length > 0 ? parsed : STARTER_STUDY_CHECKPOINTS;
   });
+
   const [prefillSelection, setPrefillSelection] = useState<{
     topic: string;
     focus?: string;
     nonce: number;
   } | null>(null);
-  const [isAmbientPaused, setIsAmbientPaused] = useState(false);
 
   const [inputMode, setInputMode] = useState<InputWorkspaceMode>('materi');
+  const [activeView, setActiveView] = useState<ActiveSurfaceView>('home');
   const [activeTab, setActiveTab] = useState<StudyTab>('materi');
   const [studyPackage, setStudyPackage] = useState<StudyPackage | null>(null);
+  const [activeSampleKey, setActiveSampleKey] = useState<'sel' | 'newton' | undefined>(
+    undefined
+  );
   const [lessonKey, setLessonKey] = useState<string>('');
   const [lensSolution, setLensSolution] = useState<LensSolution | null>(null);
   const [lensKey, setLensKey] = useState<string>('');
@@ -205,7 +184,9 @@ export default function App() {
     image: LensImageAttachment;
     extraQuestion?: string;
   } | null>(null);
-  const [lastRequestType, setLastRequestType] = useState<'materi' | 'lensa'>('materi');
+  const [lastRequestType, setLastRequestType] = useState<'materi' | 'lensa'>(
+    'materi'
+  );
 
   const desk = useStudyDeskControls();
 
@@ -216,7 +197,7 @@ export default function App() {
   const lessonKeyRef = useRef<string>(lessonKey);
   lessonKeyRef.current = lessonKey;
 
-  const triggerCelebration = () => {
+  const triggerCelebration = useCallback(() => {
     if (celebrationTimerRef.current !== null) {
       window.clearTimeout(celebrationTimerRef.current);
     }
@@ -225,7 +206,7 @@ export default function App() {
       setIsCelebrating(false);
       celebrationTimerRef.current = null;
     }, 12_000);
-  };
+  }, []);
 
   const cancelRegenerationRequests = () => {
     if (regenCardsAbortRef.current) {
@@ -264,6 +245,70 @@ export default function App() {
     }
   }, [profile]);
 
+  const persistCheckpoint = useCallback(
+    (
+      pkg: StudyPackage,
+      tab: StudyTab,
+      options: {
+        sampleKey?: 'sel' | 'newton';
+        quizRatio?: number;
+        cardRatio?: number;
+        cachePackage?: boolean;
+      } = {}
+    ) => {
+      const { checkpointLabel, progressPercent } = getCheckpointLabelForTab(
+        tab,
+        {
+          hasWorkedExamples: Boolean(
+            pkg.workedExamples && pkg.workedExamples.length > 0
+          ),
+          quizRatio: options.quizRatio,
+          cardRatio: options.cardRatio,
+        }
+      );
+
+      setStudyCheckpoints((prev) => {
+        const nextList = upsertStudyCheckpoint(prev, {
+          topic: pkg.topic || pkg.title,
+          title: pkg.title,
+          subjectContext: pkg.subjectContext.split('·')[0]?.trim(),
+          focus: pkg.focus,
+          activeTab: tab,
+          checkpointLabel,
+          progressPercent,
+          isSample: Boolean(options.sampleKey),
+          sampleKey: options.sampleKey,
+        });
+        safeSetStorageItem(CHECKPOINTS_STORAGE_KEY, JSON.stringify(nextList));
+        return nextList;
+      });
+
+      if (options.cachePackage && !options.sampleKey) {
+        try {
+          const rawCache = safeGetStorageItem(RECENT_CACHE_STORAGE_KEY);
+          const cacheMap = rawCache
+            ? (JSON.parse(rawCache) as Record<string, StudyPackage>)
+            : {};
+          const key = `${(pkg.topic || pkg.title).toLowerCase()}::${(
+            pkg.focus ?? ''
+          ).toLowerCase()}`;
+          const updatedCache: Record<string, StudyPackage> = {
+            [key]: pkg,
+            ...cacheMap,
+          };
+          const trimmedEntries = Object.entries(updatedCache).slice(0, 4);
+          safeSetStorageItem(
+            RECENT_CACHE_STORAGE_KEY,
+            JSON.stringify(Object.fromEntries(trimmedEntries))
+          );
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
+    },
+    []
+  );
+
   const handleSaveProfile = (nextProfile: UserStudyProfile) => {
     setProfile(nextProfile);
     setIsEditingProfile(false);
@@ -285,41 +330,6 @@ export default function App() {
   const handleSaveNote = (newNote: string) => {
     setEncouragementNote(newNote);
     safeSetStorageItem(NOTE_STORAGE_KEY, newNote);
-  };
-
-  const recordRecentStudy = (pkg: StudyPackage, isSample = false) => {
-    const nextList = addRecentStudyTopic(recentTopics, {
-      topic: pkg.topic || pkg.title,
-      title: pkg.title,
-      focus: pkg.focus,
-      subjectContext: pkg.subjectContext.split('·')[0]?.trim(),
-      isSample,
-    });
-    setRecentTopics(nextList);
-    safeSetStorageItem(RECENT_TOPICS_STORAGE_KEY, JSON.stringify(nextList));
-
-    if (!isSample) {
-      try {
-        const rawCache = safeGetStorageItem(RECENT_CACHE_STORAGE_KEY);
-        const cacheMap = rawCache
-          ? (JSON.parse(rawCache) as Record<string, StudyPackage>)
-          : {};
-        const key = `${(pkg.topic || pkg.title).toLowerCase()}::${(
-          pkg.focus ?? ''
-        ).toLowerCase()}`;
-        const updatedCache: Record<string, StudyPackage> = {
-          [key]: pkg,
-          ...cacheMap,
-        };
-        const trimmedEntries = Object.entries(updatedCache).slice(0, 4);
-        safeSetStorageItem(
-          RECENT_CACHE_STORAGE_KEY,
-          JSON.stringify(Object.fromEntries(trimmedEntries))
-        );
-      } catch {
-        // Ignore storage quota errors cleanly
-      }
-    }
   };
 
   const handleGenerateStudy = async (payload: GeneratePayload) => {
@@ -380,9 +390,11 @@ export default function App() {
 
       setLensSolution(null);
       setStudyPackage(normalized);
+      setActiveSampleKey(undefined);
       setLessonKey(`${normalized.title}-${Date.now()}`);
       setActiveTab('materi');
-      recordRecentStudy(normalized, false);
+      setActiveView('lesson');
+      persistCheckpoint(normalized, 'materi', { cachePackage: true });
       triggerCelebration();
     } catch (err) {
       if (
@@ -446,12 +458,12 @@ export default function App() {
         );
       }
 
-      setStudyPackage(null);
       setLensSolution({
         ...normalized,
         imagePreviewUrl: payload.image.previewDataUrl,
       });
       setLensKey(`lens-${Date.now()}`);
+      setActiveView('lens');
       triggerCelebration();
     } catch (err) {
       if (
@@ -605,17 +617,30 @@ export default function App() {
     }
   };
 
-  const handleLoadSamplePreview = () => {
+  const openSamplePackage = (
+    sampleKey: 'sel' | 'newton',
+    targetTab: StudyTab = 'materi'
+  ) => {
     cancelActiveRequest();
+    const pkg =
+      sampleKey === 'newton'
+        ? SAMPLE_STEM_PHYSICS_PACKAGE
+        : SAMPLE_STUDY_PACKAGE;
     setInputMode('materi');
     setIsLoading(false);
     setApiError(null);
     setLensSolution(null);
-    setStudyPackage(SAMPLE_STUDY_PACKAGE);
-    setLessonKey(`sample-${Date.now()}`);
-    setActiveTab('materi');
-    recordRecentStudy(SAMPLE_STUDY_PACKAGE, true);
+    setStudyPackage(pkg);
+    setActiveSampleKey(sampleKey);
+    setLessonKey(`sample-${sampleKey}-${Date.now()}`);
+    setActiveTab(targetTab);
+    setActiveView('lesson');
+    persistCheckpoint(pkg, targetTab, { sampleKey });
     triggerCelebration();
+  };
+
+  const handleLoadSamplePreview = () => {
+    openSamplePackage('sel', 'materi');
   };
 
   const handleLoadSampleLens = () => {
@@ -623,17 +648,18 @@ export default function App() {
     setInputMode('lensa');
     setIsLoading(false);
     setApiError(null);
-    setStudyPackage(null);
     setLensSolution(SAMPLE_LENS_SOLUTION);
     setLensKey(`sample-lens-${Date.now()}`);
+    setActiveView('lens');
     triggerCelebration();
   };
 
-  const handleSelectRecentStickyNote = (entry: RecentStudyTopic) => {
-    if (entry.isSample) {
-      handleLoadSamplePreview();
+  const handleSelectCheckpoint = (entry: StudyCheckpointItem) => {
+    if (entry.sampleKey === 'newton' || entry.sampleKey === 'sel') {
+      openSamplePackage(entry.sampleKey, entry.activeTab);
       return;
     }
+
     try {
       const rawCache = safeGetStorageItem(RECENT_CACHE_STORAGE_KEY);
       if (rawCache) {
@@ -649,8 +675,10 @@ export default function App() {
           setApiError(null);
           setLensSolution(null);
           setStudyPackage(cachedPkg);
+          setActiveSampleKey(undefined);
           setLessonKey(`cached-${Date.now()}`);
-          setActiveTab('materi');
+          setActiveTab(entry.activeTab);
+          setActiveView('lesson');
           return;
         }
       }
@@ -659,6 +687,7 @@ export default function App() {
     }
 
     setInputMode('materi');
+    setActiveView('home');
     setApiError(null);
     setPrefillSelection({
       topic: entry.topic,
@@ -668,15 +697,65 @@ export default function App() {
   };
 
   const handleReturnHome = () => {
-    setStudyPackage(null);
-    setLensSolution(null);
-    setActiveTab('materi');
+    setActiveView('home');
+    setInputMode('materi');
     setApiError(null);
   };
 
+  const handleSelectDockMode = (nextMode: InputWorkspaceMode) => {
+    setInputMode(nextMode);
+    setApiError(null);
+    if (nextMode === 'chat') {
+      setActiveView('chat');
+      return;
+    }
+    if (nextMode === 'lensa') {
+      setActiveView(lensSolution ? 'lens' : 'home');
+      return;
+    }
+    // 'materi'
+    if (activeView === 'chat' || activeView === 'lens') {
+      setActiveView(studyPackage ? 'lesson' : 'home');
+      return;
+    }
+    setActiveView('home');
+  };
+
+  const handleTabChange = (nextTab: StudyTab) => {
+    setActiveTab(nextTab);
+    if (studyPackage) {
+      persistCheckpoint(studyPackage, nextTab, {
+        sampleKey: activeSampleKey,
+        cachePackage: !activeSampleKey,
+      });
+    }
+  };
+
+  const handleFlashcardProgress = useCallback(
+    (mastered: number, total: number) => {
+      if (!studyPackage || total <= 0 || mastered <= 0) return;
+      persistCheckpoint(studyPackage, 'latihan', {
+        sampleKey: activeSampleKey,
+        cardRatio: mastered / total,
+      });
+    },
+    [studyPackage, activeSampleKey, persistCheckpoint]
+  );
+
+  const handleQuizProgress = useCallback(
+    (answered: number, total: number) => {
+      if (!studyPackage || total <= 0 || answered <= 0) return;
+      persistCheckpoint(studyPackage, 'latihan', {
+        sampleKey: activeSampleKey,
+        quizRatio: answered / total,
+      });
+    },
+    [studyPackage, activeSampleKey, persistCheckpoint]
+  );
+
   if (!profile || isEditingProfile) {
     return (
-      <div data-ambient-paused={isAmbientPaused ? 'true' : 'false'}>
+      <div>
         <AmbientBlushBackdrop />
         <OnboardingCard
           initialProfile={profile}
@@ -687,34 +766,20 @@ export default function App() {
     );
   }
 
-  const primaryStudyTabs: Array<{
+  const allStudyTabs: Array<{
     id: StudyTab;
     label: string;
     icon: typeof BookOpen;
   }> = studyPackage
     ? [
-        { id: 'materi', label: 'Ringkasan Materi', icon: BookOpen },
+        { id: 'materi', label: 'Ringkasan & Hitungan', icon: BookOpen },
+        { id: 'mindmap', label: 'Peta Konsep', icon: Compass },
+        { id: 'prediksi', label: 'Prediksi Ujian', icon: Target },
         {
-          id: 'flashcards',
-          label: `Kartu Hafalan (${studyPackage.flashcards.length})`,
-          icon: Layers,
-        },
-        {
-          id: 'quiz',
-          label: `Latihan Soal (${studyPackage.quiz.length})`,
+          id: 'latihan',
+          label: 'Latihan & Hafalan',
           icon: PenTool,
         },
-      ]
-    : [];
-
-  const secondaryStudyTabs: Array<{
-    id: StudyTab;
-    label: string;
-    icon: typeof BookOpen;
-  }> = studyPackage
-    ? [
-        { id: 'mindmap', label: 'Peta Konsep', icon: Compass },
-        { id: 'chat', label: 'Tanya AI', icon: MessageCircle },
       ]
     : [];
 
@@ -742,11 +807,18 @@ export default function App() {
       })
     : null;
 
+  const resolvedExamPrediction = studyPackage
+    ? studyPackage.examPrediction ??
+      normalizeExamPrediction(undefined, {
+        title: studyPackage.title,
+        examKeyPoints: studyPackage.examKeyPoints,
+        sections: studyPackage.sections,
+        workedExamples: studyPackage.workedExamples ?? [],
+      })
+    : null;
+
   return (
-    <div
-      data-ambient-paused={isAmbientPaused ? 'true' : 'false'}
-      className="relative min-h-screen bg-[#FAF5F4] text-[#2D2627] flex flex-col overflow-x-hidden"
-    >
+    <div className="relative min-h-dvh bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col overflow-x-hidden">
       <AmbientBlushBackdrop />
 
       <a href="#main-content" className="skip-link">
@@ -759,28 +831,32 @@ export default function App() {
           mood={studyMood}
           onMoodChange={handleMoodChange}
           onEditProfile={() => setIsEditingProfile(true)}
+          hasUnreadLetter={hasUnreadNote}
+          onOpenLetter={handleOpenNoteModal}
         />
 
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-5 space-y-4 focus:outline-none min-w-0"
+          className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-24 sm:pb-28 space-y-5 focus:outline-none min-w-0"
         >
           {/* Error Banner */}
           <AnimatePresence initial={false}>
             {apiError && (
               <motion.div
-                initial={{ opacity: 0, y: 8 }}
+                initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 6 }}
-                transition={{ duration: 0.32, ease: EASE_CALM }}
+                transition={{ duration: 1.0, ease: EASE_FLUID }}
                 role="alert"
-                className="bg-[#F7EFEF] border border-[#C97A7E]/60 rounded-xl p-5 text-sm text-[#2D2627]"
+                className="glass-warm-callout p-5 text-sm text-[var(--text-primary)]"
               >
-                <p className="font-medium text-[#9E5162]">
+                <p className="font-semibold text-[#A64D37]">
                   Sebentar, ada kendala kecil:
                 </p>
-                <p className="mt-1 leading-relaxed">{apiError}</p>
+                <p className="mt-1 leading-relaxed text-[var(--text-secondary)]">
+                  {apiError}
+                </p>
                 {((lastRequestType === 'materi' && lastPayload) ||
                   (lastRequestType === 'lensa' && lastLensPayload)) &&
                   !isLoading && (
@@ -794,7 +870,7 @@ export default function App() {
                             void handleGenerateStudy(lastPayload);
                           }
                         }}
-                        className="btn-editorial inline-flex items-center justify-center gap-2 bg-[#FFFDFB] hover:bg-[#FAF5F4] border border-[#E5D6D3] text-xs font-medium text-[#2D2627] min-h-[42px] px-4 py-2 rounded-lg cursor-pointer"
+                        className="btn-spatial inline-flex items-center justify-center gap-2 bg-white border border-[var(--border-hairline)] text-xs font-semibold text-[var(--text-primary)] min-h-[42px] px-4 py-2 rounded-full cursor-pointer"
                       >
                         <span>Coba Lagi</span>
                       </button>
@@ -804,357 +880,330 @@ export default function App() {
             )}
           </AnimatePresence>
 
-          <AnimatePresence mode="wait">
-            {isLoading ? (
-              <StudyLoadingState
-                key="loading-state"
-                topic={loadingTopic}
-                mode={loadingMode}
-                recipientName={profile.name}
-              />
-            ) : lensSolution ? (
-              <motion.div
-                key={lensKey}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.18, ease: EASE_CALM }}
-                className="space-y-4"
-              >
-                <div className="flex items-center justify-between">
-                  <button
-                    type="button"
-                    onClick={handleReturnHome}
-                    className="btn-editorial inline-flex items-center gap-1.5 text-xs font-medium text-[#756769] hover:text-[#2D2627] bg-[#FFFDFB] border border-[#E5D6D3] rounded-lg px-3.5 py-2 cursor-pointer"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5 text-[#B36274]" aria-hidden="true" />
-                    <span>Kembali ke Meja Belajar</span>
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                  <div className="lg:col-span-8 min-w-0">
-                    <LensSolutionView
-                      solution={lensSolution}
-                      mood={studyMood}
-                      onPracticeTopic={(suggestedTopic) =>
-                        void handleGenerateStudy({ topic: suggestedTopic })
-                      }
-                    />
-                  </div>
-                  <div className="lg:col-span-4 lg:sticky lg:top-5">
-                    <BentoDeskSidebar
-                      desk={desk}
-                      buddyMode={buddyMode}
-                      recipientName={profile.name}
-                      notePreview={encouragementNote}
-                      hasUnreadLetter={hasUnreadNote}
-                      onOpenLetter={handleOpenNoteModal}
-                    />
-                  </div>
-                </div>
-              </motion.div>
-            ) : studyPackage ? (
-              /* 2-Column Hybrid Visual-First Study Workspace (62% Journal / 38% Visual Bento Stack) */
-              <motion.div
-                key={lessonKey}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.18, ease: EASE_CALM }}
-                data-testid="study-workspace-grid"
-                className="space-y-4"
-              >
-                {/* Compact Top Workspace Return + Secondary Mode Strip */}
-                <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleReturnHome}
-                      data-testid="back-to-home-btn"
-                      className="btn-editorial inline-flex items-center gap-1.5 text-xs font-medium text-[#756769] hover:text-[#2D2627] bg-[#FFFDFB] border border-[#E5D6D3] rounded-lg px-3.5 py-2 cursor-pointer"
-                    >
-                      <ArrowLeft className="w-3.5 h-3.5 text-[#B36274]" aria-hidden="true" />
-                      <span>Kembali ke Meja Belajar</span>
-                    </button>
-
-                    <div
-                      role="group"
-                      aria-label="Alat bantu pemahaman tambahan"
-                      className="inline-flex items-center gap-1.5"
-                    >
-                      {secondaryStudyTabs.map((tab) => {
-                        const Icon = tab.icon;
-                        const isActive = activeTab === tab.id;
-                        return (
-                          <button
-                            key={tab.id}
-                            type="button"
-                            aria-pressed={isActive}
-                            onClick={() => setActiveTab(tab.id)}
-                            className={`btn-editorial inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-medium transition-colors duration-250 cursor-pointer whitespace-nowrap ${
-                              isActive
-                                ? 'bg-[#B36274] border-[#B36274] text-[#FFFDFB]'
-                                : 'bg-[#FFFDFB] border-[#E5D6D3] text-[#756769] hover:text-[#2D2627] hover:bg-[#F7EFEF]'
-                            }`}
-                          >
-                            <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>{tab.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <span className="text-xs text-[#756769] truncate max-w-md">
-                    Sedang belajar:{' '}
-                    <span className="font-medium text-[#2D2627]">
-                      {studyPackage.title}
-                    </span>
+          {isLoading ? (
+            <StudyLoadingState
+              key="loading-state"
+              topic={loadingTopic}
+              mode={loadingMode}
+              recipientName={profile.name}
+            />
+          ) : activeView === 'chat' ? (
+            <motion.div
+              key="view-chat"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 1.0, ease: EASE_FLUID }}
+              className="space-y-4 max-w-4xl mx-auto"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={
+                    studyPackage
+                      ? () => {
+                          setInputMode('materi');
+                          setActiveView('lesson');
+                        }
+                      : handleReturnHome
+                  }
+                  className="btn-spatial inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] bg-white border border-[var(--border-hairline)] rounded-full min-h-[38px] px-4 py-1.5 cursor-pointer"
+                >
+                  <ArrowLeft
+                    className="w-3.5 h-3.5 text-[var(--accent-matcha)]"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {studyPackage
+                      ? 'Kembali ke Materi Aktif'
+                      : 'Kembali ke Meja Belajar'}
                   </span>
-                </div>
+                </button>
+              </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                  {/* Left Column (~62% -> 7 cols): Kinfolk Ruled Journal */}
-                  <div className="lg:col-span-7 min-w-0">
-                    {/* 3 Bookmark Tabs Flush on Top Edge of Journal */}
-                    <div
-                      role="tablist"
-                      aria-label="Mode belajar materi"
-                      className="flex items-end gap-1 pl-1 sm:pl-3 overflow-x-auto"
-                    >
-                      {primaryStudyTabs.map((tab) => {
-                        const Icon = tab.icon;
-                        const isActive = activeTab === tab.id;
-                        return (
-                          <button
-                            key={tab.id}
-                            type="button"
-                            role="tab"
-                            aria-selected={isActive}
-                            onClick={() => setActiveTab(tab.id)}
-                            className={`inline-flex items-center gap-1.5 px-3 sm:px-4 rounded-t-lg border border-b-0 text-xs sm:text-[13px] font-medium transition-colors duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer whitespace-nowrap shrink-0 ${
-                              isActive
-                                ? 'bg-[#FFFDFB] border-[#E5D6D3] border-t-2 border-t-[#B36274] text-[#2D2627] pt-2.5 pb-2.5 relative z-10 -mb-px'
-                                : 'bg-[#F7EFEF] border-[#E5D6D3] text-[#756769] hover:text-[#2D2627] py-2'
-                            }`}
-                          >
-                            <Icon
-                              className={`w-3.5 h-3.5 ${
-                                isActive ? 'text-[#B36274]' : 'text-[#756769]'
-                              }`}
+              <ChatAiPanel studyPackage={studyPackage} mood={studyMood} />
+            </motion.div>
+          ) : activeView === 'lens' && lensSolution ? (
+            <motion.div
+              key={lensKey}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 1.0, ease: EASE_FLUID }}
+              className="space-y-4 max-w-4xl mx-auto"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={handleReturnHome}
+                  className="btn-spatial inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] bg-white border border-[var(--border-hairline)] rounded-full min-h-[38px] px-4 py-1.5 cursor-pointer"
+                >
+                  <ArrowLeft
+                    className="w-3.5 h-3.5 text-[var(--accent-matcha)]"
+                    aria-hidden="true"
+                  />
+                  <span>Kembali ke Meja Belajar</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLensSolution(null);
+                    setActiveView('home');
+                    setInputMode('lensa');
+                  }}
+                  className="btn-spatial inline-flex items-center gap-1.5 text-xs font-semibold text-[#3D684A] bg-[#E8F0EA] border border-[#4A7C59]/25 rounded-full min-h-[38px] px-4 py-1.5 cursor-pointer"
+                >
+                  <span>Foto Soal Lainnya</span>
+                </button>
+              </div>
+
+              <LensSolutionView
+                solution={lensSolution}
+                mood={studyMood}
+                onPracticeTopic={(suggestedTopic) =>
+                  void handleGenerateStudy({ topic: suggestedTopic })
+                }
+              />
+            </motion.div>
+          ) : activeView === 'lesson' && studyPackage ? (
+            /* 2-Column Spatial Study Workspace (62% Left Reading/Tabs · 38% Right Visual Studio) */
+            <motion.div
+              key={lessonKey}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 1.0, ease: EASE_FLUID }}
+              data-testid="study-workspace-grid"
+              className="space-y-4"
+            >
+              {/* Top Workspace Return Bar + Active Lesson Context */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={handleReturnHome}
+                  data-testid="back-to-home-btn"
+                  className="btn-spatial inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] bg-white border border-[var(--border-hairline)] rounded-full min-h-[38px] px-4 py-1.5 cursor-pointer"
+                >
+                  <ArrowLeft
+                    className="w-3.5 h-3.5 text-[var(--accent-matcha)]"
+                    aria-hidden="true"
+                  />
+                  <span>Kembali ke Meja Belajar</span>
+                </button>
+
+                <span className="bg-white border border-[var(--border-hairline)] rounded-full px-3.5 py-1.5 text-xs text-[var(--text-secondary)] truncate max-w-md">
+                  Sedang belajar:{' '}
+                  <span className="font-semibold text-[var(--text-primary)]">
+                    {studyPackage.title}
+                  </span>
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,62%)_minmax(0,38%)] gap-5 items-start">
+                {/* Left Column Desktop (62%): 4 Clean Study Tabs */}
+                <div className="order-2 lg:order-1 min-w-0 spatial-card rounded-3xl overflow-hidden">
+                  <div
+                    role="tablist"
+                    aria-label="Mode belajar materi"
+                    className="flex flex-wrap items-center gap-1.5 px-3.5 py-3 bg-[#FAF9F5] border-b border-[var(--border-hairline)]"
+                  >
+                    {allStudyTabs.map((tab) => {
+                      const Icon = tab.icon;
+                      const isActive = activeTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          data-testid={`workspace-tab-${tab.id}`}
+                          onClick={() => handleTabChange(tab.id)}
+                          className={`relative inline-flex items-center gap-1.5 px-3.5 min-h-[38px] rounded-full text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors duration-1000 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                            isActive
+                              ? 'text-white'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white'
+                          }`}
+                        >
+                          {isActive && (
+                            <motion.span
+                              layoutId="workspace-study-tab"
+                              transition={{ duration: 1.0, ease: EASE_FLUID }}
+                              className="absolute inset-0 rounded-full bg-[var(--accent-matcha)]"
                               aria-hidden="true"
                             />
-                            <span>{tab.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {/* Ruled Journal Paper Container */}
-                    <div className="journal-ruled-paper border border-[#E5D6D3] rounded-b-xl rounded-tr-xl rounded-tl-sm p-5 sm:p-7">
-                      <AnimatePresence mode="wait">
-                        {activeTab === 'materi' && (
-                          <motion.div
-                            key="tab-materi"
-                            role="tabpanel"
-                            initial={{ opacity: 0, y: 6 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: -4 }}
-                            transition={{ duration: 0.18, ease: EASE_CALM }}
-                          >
-                            <LessonSummaryTab
-                              studyPackage={studyPackage}
-                              mood={studyMood}
-                            />
-                          </motion.div>
-                        )}
-
-                        {activeTab === 'mindmap' && (
-                          <motion.div
-                            key="tab-mindmap"
-                            role="tabpanel"
-                            initial={{ opacity: 0, y: 6 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: -4 }}
-                            transition={{ duration: 0.18, ease: EASE_CALM }}
-                          >
-                            <MindmapTab
-                              mindmap={
-                                studyPackage.mindmap ??
-                                normalizeMindmap(undefined, {
-                                  title: studyPackage.title,
-                                  introWarm: studyPackage.introWarm,
-                                  sections: studyPackage.sections,
-                                })
-                              }
-                              lessonTitle={studyPackage.title}
-                            />
-                          </motion.div>
-                        )}
-
-                        {activeTab === 'flashcards' && (
-                          <motion.div
-                            key="tab-flashcards"
-                            role="tabpanel"
-                            initial={{ opacity: 0, y: 6 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: -4 }}
-                            transition={{ duration: 0.18, ease: EASE_CALM }}
-                          >
-                            <FlashcardsTab
-                              cards={studyPackage.flashcards}
-                              lessonKey={lessonKey}
-                              onRegenerateCards={() =>
-                                void handleRegenerateFlashcards()
-                              }
-                              isRegeneratingCards={isRegeneratingCards}
-                            />
-                          </motion.div>
-                        )}
-
-                        {activeTab === 'quiz' && (
-                          <motion.div
-                            key="tab-quiz"
-                            role="tabpanel"
-                            initial={{ opacity: 0, y: 6 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: -4 }}
-                            transition={{ duration: 0.18, ease: EASE_CALM }}
-                          >
-                            <PracticeQuizTab
-                              topic={studyPackage.title || studyPackage.topic}
-                              questions={studyPackage.quiz}
-                              lessonKey={lessonKey}
-                              mood={studyMood}
-                              onRegenerateQuiz={() => void handleRegenerateQuiz()}
-                              isRegeneratingQuiz={isRegeneratingQuiz}
-                              onQuizComplete={() => triggerCelebration()}
-                            />
-                          </motion.div>
-                        )}
-
-                        {activeTab === 'chat' && (
-                          <motion.div
-                            key="tab-chat"
-                            role="tabpanel"
-                            initial={{ opacity: 0, y: 6 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: -4 }}
-                            transition={{ duration: 0.18, ease: EASE_CALM }}
-                          >
-                            <ChatAiPanel
-                              studyPackage={studyPackage}
-                              mood={studyMood}
-                              embedded
-                            />
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-                    </div>
+                          )}
+                          <Icon
+                            className={`relative z-10 w-3.5 h-3.5 shrink-0 ${
+                              isActive
+                                ? 'text-white'
+                                : 'text-[var(--accent-matcha)]'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span className="relative z-10">{tab.label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
 
-                  {/* Right Column (~38% -> 5 cols): Visual Understanding Bento Stack */}
-                  <aside
-                    aria-label="Panel Visual dan Kontrol Belajar"
-                    className="lg:col-span-5 lg:sticky lg:top-5 space-y-4 min-w-0"
-                  >
-                    {resolvedAnimation && (
-                      <ConceptAnimatorCard
-                        animation={resolvedAnimation}
-                        topicTitle={studyPackage.title}
-                      />
+                  {/* Study Tab Content */}
+                  <div className="p-5 sm:p-7">
+                    {activeTab === 'materi' && (
+                      <motion.div
+                        key="tab-materi"
+                        role="tabpanel"
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 1.0, ease: EASE_FLUID }}
+                      >
+                        <LessonSummaryTab
+                          studyPackage={studyPackage}
+                          mood={studyMood}
+                        />
+                      </motion.div>
                     )}
 
-                    {resolvedAnalogy && resolvedAnimation && (
-                      <VisualAnalogyCard
-                        analogy={resolvedAnalogy}
-                        sceneKind={resolvedAnimation.sceneKind}
-                      />
+                    {activeTab === 'mindmap' && (
+                      <motion.div
+                        key="tab-mindmap"
+                        role="tabpanel"
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 1.0, ease: EASE_FLUID }}
+                      >
+                        <MindmapTab
+                          mindmap={
+                            studyPackage.mindmap ??
+                            normalizeMindmap(undefined, {
+                              title: studyPackage.title,
+                              introWarm: studyPackage.introWarm,
+                              sections: studyPackage.sections,
+                            })
+                          }
+                          lessonTitle={studyPackage.title}
+                        />
+                      </motion.div>
                     )}
 
-                    <DockedMiniControls
-                      desk={desk}
-                      hasUnreadLetter={hasUnreadNote}
-                      onOpenLetter={handleOpenNoteModal}
+                    {activeTab === 'prediksi' && resolvedExamPrediction && (
+                      <motion.div
+                        key="tab-prediksi"
+                        role="tabpanel"
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 1.0, ease: EASE_FLUID }}
+                      >
+                        <ExamPredictionTab
+                          topic={studyPackage.topic}
+                          lessonTitle={studyPackage.title}
+                          prediction={resolvedExamPrediction}
+                          mood={studyMood}
+                        />
+                      </motion.div>
+                    )}
+
+                    {activeTab === 'latihan' && (
+                      <motion.div
+                        key="tab-latihan"
+                        role="tabpanel"
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 1.0, ease: EASE_FLUID }}
+                      >
+                        <PracticeAndFlashcardsTab
+                          topic={studyPackage.title || studyPackage.topic}
+                          cards={studyPackage.flashcards}
+                          questions={studyPackage.quiz}
+                          lessonKey={lessonKey}
+                          mood={studyMood}
+                          onRegenerateCards={() =>
+                            void handleRegenerateFlashcards()
+                          }
+                          isRegeneratingCards={isRegeneratingCards}
+                          onRegenerateQuiz={() => void handleRegenerateQuiz()}
+                          isRegeneratingQuiz={isRegeneratingQuiz}
+                          onQuizComplete={() => triggerCelebration()}
+                          onFlashcardProgress={handleFlashcardProgress}
+                          onQuizProgress={handleQuizProgress}
+                        />
+                      </motion.div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Right Column Desktop (38%): Visual Studio Stack (leads on mobile) */}
+                <aside
+                  aria-label="Panel Visual Penjelasan"
+                  data-testid="visual-studio-stack"
+                  className="order-1 lg:order-2 lg:sticky lg:top-5 space-y-4 min-w-0"
+                >
+                  {resolvedAnimation && (
+                    <ConceptAnimatorCard
+                      animation={resolvedAnimation}
+                      topicTitle={studyPackage.title}
                     />
-                  </aside>
-                </div>
-              </motion.div>
-            ) : (
-              /* Home / Input Screen: Asymmetric 2-Column Editorial Bento (65% Journal / 35% Sidebar) */
-              <motion.div
-                key="home-editorial-bento"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.18, ease: EASE_CALM }}
-                data-testid="home-bento-grid"
-                className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start"
-              >
-                <div className="lg:col-span-8 min-w-0">
-                  <StudyInputPanel
-                    mode={inputMode}
-                    onModeChange={(nextMode) => {
-                      setInputMode(nextMode);
-                      setApiError(null);
-                    }}
-                    isLoading={isLoading}
-                    prefillSelection={prefillSelection}
-                    onGenerate={handleGenerateStudy}
-                    onSolveLens={handleSolveLens}
-                    onLoadSamplePreview={handleLoadSamplePreview}
-                    onLoadSampleLens={handleLoadSampleLens}
-                    hasActiveLesson={Boolean(studyPackage)}
-                    hasActiveLens={Boolean(lensSolution)}
-                    recentTopics={recentTopics}
-                    onSelectRecentTopic={handleSelectRecentStickyNote}
-                    chatSlot={
-                      <ChatAiPanel
-                        studyPackage={null}
-                        mood={studyMood}
-                        embedded
-                      />
-                    }
-                  />
-                </div>
+                  )}
 
-                <div className="lg:col-span-4 min-w-0">
-                  <BentoDeskSidebar
-                    desk={desk}
-                    buddyMode={buddyMode}
-                    recipientName={profile.name}
-                    notePreview={encouragementNote}
-                    hasUnreadLetter={hasUnreadNote}
-                    onOpenLetter={handleOpenNoteModal}
-                  />
+                  {resolvedAnalogy && resolvedAnimation && (
+                    <VisualAnalogyCard
+                      analogy={resolvedAnalogy}
+                      sceneKind={resolvedAnimation.sceneKind}
+                    />
+                  )}
+                </aside>
+              </div>
+            </motion.div>
+          ) : (
+            /* Open Airy Center Hero ("Mau belajar apa hari ini?") + 4 Pastel Subject Cards + Lanjutkan Belajar */
+            <motion.div
+              key="home-spatial-hero"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 1.0, ease: EASE_FLUID }}
+              className="space-y-4"
+            >
+              {studyPackage && inputMode === 'materi' && (
+                <div className="max-w-[680px] mx-auto flex items-center justify-between gap-2 bg-[#E8F0EA] border border-[#4A7C59]/25 rounded-full px-4 py-2 text-xs">
+                  <span className="text-[#1F2421] truncate">
+                    Materi terbuka:{' '}
+                    <span className="font-semibold">{studyPackage.title}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('lesson')}
+                    className="font-semibold text-[#3D684A] hover:underline shrink-0 cursor-pointer"
+                  >
+                    Buka lagi →
+                  </button>
                 </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+              )}
+
+              <StudyInputPanel
+                mode={inputMode}
+                isLoading={isLoading}
+                prefillSelection={prefillSelection}
+                onGenerate={handleGenerateStudy}
+                onSolveLens={handleSolveLens}
+                onLoadSamplePreview={handleLoadSamplePreview}
+                onLoadSampleLens={handleLoadSampleLens}
+                hasActiveLesson={Boolean(studyPackage)}
+                hasActiveLens={Boolean(lensSolution)}
+                studyCheckpoints={studyCheckpoints}
+                onSelectCheckpoint={handleSelectCheckpoint}
+                chatSlot={
+                  <ChatAiPanel studyPackage={studyPackage} mood={studyMood} />
+                }
+              />
+            </motion.div>
+          )}
         </main>
-
-        <footer className="max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 pb-4 pt-1 flex items-center justify-end">
-          <button
-            type="button"
-            onClick={() => setIsAmbientPaused((prev) => !prev)}
-            aria-pressed={isAmbientPaused}
-            className="btn-editorial inline-flex items-center gap-1.5 text-xs text-[#756769] hover:text-[#2D2627] min-h-[36px] px-3 py-1 rounded-lg cursor-pointer"
-          >
-            {isAmbientPaused ? (
-              <>
-                <Play className="w-3.5 h-3.5 text-[#B36274]" aria-hidden="true" />
-                <span>Nyalakan animasi lembut</span>
-              </>
-            ) : (
-              <>
-                <Pause className="w-3.5 h-3.5 text-[#B36274]" aria-hidden="true" />
-                <span>Jeda animasi latar</span>
-              </>
-            )}
-          </button>
-        </footer>
       </div>
+
+      {/* Spatial Floating Bottom Capsule Dock */}
+      <FloatingBottomDock
+        activeMode={inputMode}
+        onSelectMode={handleSelectDockMode}
+        desk={desk}
+        buddyMode={buddyMode}
+      />
 
       <EncouragementModal
         isOpen={isNoteModalOpen}

@@ -11,6 +11,7 @@ import {
   handleStudyChat,
   handleStudyGenerate,
   handleStudyLens,
+  handleStudyWorkedExample,
   handleStudyYouTube,
   normalizeFlashcards,
   normalizeQuizQuestions,
@@ -120,12 +121,22 @@ test('handleStudyLens rejects missing photo or non-image MIME type with 400 JSON
   assert.ok(String(badMimeMock.getJson().error).includes('gambar'));
 });
 
-test('formatApiError returns clear Indonesian message when GEMINI_API_KEY is missing', () => {
+test('formatApiError returns clear Indonesian message when GEMINI_API_KEY is missing or model is busy', () => {
   const formatted = formatApiError(
     new Error('Kunci API Gemini (GEMINI_API_KEY) belum terpasang di server.')
   );
   assert.equal(formatted.status, 500);
   assert.equal(formatted.code, 'MISSING_API_KEY');
+
+  const busy = formatApiError(
+    Object.assign(
+      new Error('{"error":{"code":503,"message":"This model is currently experiencing high demand."}}'),
+      { status: 503 }
+    )
+  );
+  assert.equal(busy.status, 503);
+  assert.equal(busy.code, 'MODEL_UNAVAILABLE');
+  assert.ok(!busy.message.includes('{"error"'));
 });
 
 test('normalizeReferenceSources and normalizeFlashcards clean valid multi-source entries', () => {
@@ -204,6 +215,35 @@ test('buildSystemInstructionWithMood appends gentler pacing instructions for tir
 
   assert.ok(baseSemangat.includes('ATURAN BAHASA & PEDAGOGI'));
   assert.ok(capek.includes('Agak Capek') && capek.includes('ekstra lembut'));
-  assert.ok(pelan.includes('Pelan-pelan aja') && pelan.includes('tanpa melompat'));
+  assert.ok(pelan.includes('Pelan-pelan') && pelan.includes('tanpa melompat'));
   assert.equal(fallback, baseSemangat);
+});
+
+test('handleStudyWorkedExample validates empty topic and handleStudyChat handles missing API key cleanly with question field', async () => {
+  const workedEmpty = createMockRes();
+  await handleStudyWorkedExample(
+    createMockReq({ method: 'POST', body: { topic: '   ' } }),
+    workedEmpty.res
+  );
+  assert.equal(workedEmpty.getStatus(), 400);
+
+  const prevKey = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  try {
+    const chatQuestionMock = createMockRes();
+    await handleStudyChat(
+      createMockReq({
+        method: 'POST',
+        body: { question: 'Jelaskan gaya gesek', lessonContext: 'Topik Aktif: Fisika' },
+      }),
+      chatQuestionMock.res
+    );
+    // Passes input validation cleanly and reaches getGeminiClient() check instead of 400
+    assert.equal(chatQuestionMock.getStatus(), 500);
+    assert.ok(String(chatQuestionMock.getJson().error).includes('GEMINI_API_KEY'));
+  } finally {
+    if (prevKey !== undefined) {
+      process.env.GEMINI_API_KEY = prevKey;
+    }
+  }
 });

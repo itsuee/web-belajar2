@@ -21,23 +21,26 @@ export function VisualAnalogyCard({
     <section
       aria-label="Kartu Visual dan Foto Analogi"
       data-testid="visual-analogy-card"
-      className="bg-[#F7EFEF] border border-[#E5D6D3] rounded-xl p-4 sm:p-5 space-y-3.5"
+      className="spatial-card rounded-3xl p-4 sm:p-5 space-y-3.5"
     >
-      <div className="pb-2.5 border-b border-[#E5D6D3]">
-        <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#5C7A6B]">
+      <div className="pb-2.5 border-b border-[var(--border-hairline)]">
+        <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-matcha)]">
           <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Visual Biar Kebayang</span>
         </div>
-        <h3 className="font-serif text-lg font-medium text-[#2D2627] leading-snug mt-0.5">
+        <h3 className="font-serif text-lg font-medium text-[var(--text-primary)] leading-snug mt-0.5">
           <MathText text={analogy.title} />
         </h3>
       </div>
 
-      {/* Editorial Kinfolk Illustration / Still-Life Photo */}
-      <div className="aspect-[4/3] w-full rounded-lg overflow-hidden border border-[#E5D6D3] bg-[#FFFDFB]">
+      {/* Editorial Still-Life / Illustration Photo */}
+      <div className="aspect-[4/3] w-full rounded-2xl overflow-hidden border border-[var(--border-hairline)] bg-[#FAF9F5]">
         {imageFailed ? (
-          <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center text-xs text-[#756769]">
-            <ImageIcon className="w-6 h-6 text-[#B36274] mb-1.5" aria-hidden="true" />
+          <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center text-xs text-[var(--text-secondary)]">
+            <ImageIcon
+              className="w-6 h-6 text-[var(--accent-matcha)] mb-1.5"
+              aria-hidden="true"
+            />
             <span>{analogy.everydayScene}</span>
           </div>
         ) : (
@@ -51,7 +54,7 @@ export function VisualAnalogyCard({
         )}
       </div>
 
-      <p className="text-xs leading-relaxed text-[#756769]">
+      <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
         <MathText text={analogy.caption} />
       </p>
 
@@ -60,20 +63,20 @@ export function VisualAnalogyCard({
         {analogy.callouts.slice(0, 4).map((item) => (
           <div
             key={item.id}
-            className="bg-[#FFFDFB] border border-[#E5D6D3] rounded-lg p-2.5"
+            className="bg-[#FAF9F5] border border-[var(--border-hairline)] rounded-2xl p-3"
           >
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="font-medium text-[#2D2627]">
+              <span className="font-medium text-[var(--text-primary)]">
                 <MathText text={item.everydayPart} />
               </span>
-              <span className="text-[#B36274] font-semibold" aria-hidden="true">
+              <span className="text-[#D47259] font-semibold" aria-hidden="true">
                 ↔
               </span>
-              <span className="font-semibold text-[#5C7A6B]">
+              <span className="font-semibold text-[var(--accent-matcha)]">
                 <MathText text={item.textbookConcept} />
               </span>
             </div>
-            <p className="text-[11px] leading-relaxed text-[#756769] mt-1">
+            <p className="text-[11px] leading-relaxed text-[var(--text-secondary)] mt-1">
               <MathText text={item.meaning} />
             </p>
           </div>

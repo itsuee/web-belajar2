@@ -2,13 +2,19 @@ import {
   useEffect,
   useRef,
   useState,
+  type ChangeEvent,
   type FormEvent,
-  type KeyboardEvent,
 } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
-import { MessageCircle, RotateCcw, Send } from 'lucide-react';
-import type { ChatMessage, StudyMood, StudyPackage } from '../types/study';
+import { motion } from 'motion/react';
+import { FileText, Paperclip, Send, Sparkles, X } from 'lucide-react';
+import type {
+  ChatMessage,
+  NoteAttachment,
+  StudyMood,
+  StudyPackage,
+} from '../types/study';
 import { postStudyApi } from '../utils/apiClient';
+import { parseStudyDocumentFile } from '../utils/documentParser';
 import { MathText } from './MathText';
 
 interface ChatAiPanelProps {
@@ -17,146 +23,146 @@ interface ChatAiPanelProps {
   embedded?: boolean;
 }
 
-const EASE_CALM = [0.22, 1, 0.36, 1] as const;
+const EASE_FLUID = [0.16, 1, 0.3, 1] as const;
 
 export function ChatAiPanel({
-  studyPackage,
+  studyPackage = null,
   mood = 'semangat',
   embedded = false,
 }: ChatAiPanelProps) {
-  const contextKey = studyPackage
-    ? `lesson-${studyPackage.title}`
-    : 'standalone-chat';
-
-  const starterPrompts = studyPackage
-    ? [
-        `Jelaskan ulang inti "${studyPackage.title}" dengan bahasa paling santai`,
-        'Bagian mana dari materi ini yang paling sering jadi jebakan ujian?',
-        'Kasih contoh soal langkah demi langkah dan cara menalarnya',
-      ]
-    : [
-        'Bantu aku pecahkan soal atau tugas yang lagi bikin bingung',
-        'Jelaskan perbedaan konsep ini pakai analogi sehari-hari',
-        'Buatkan langkah berpikir untuk soal hitungan ini',
-      ];
-
   const [messages, setMessages] = useState<ChatMessage[]>(() => [
     {
-      id: 'welcome-1',
+      id: 'welcome',
       role: 'assistant',
       text: studyPackage
-        ? `Halo! Aku sudah membaca materi "${studyPackage.title}". Tanyakan bagian mana pun yang masih mengganjal, minta analogi baru, atau kirim soal untuk kita bahas pelan-pelan bareng ya.`
-        : 'Halo! Mau tanya konsep kuliah, PR, atau soal hitungan apa sekarang? Tulis aja pertanyaanmu pelan-pelan di bawah, nanti kita pecahkan bareng.',
-      suggestions: starterPrompts,
+        ? `Hai! Ada bagian dari materi ${studyPackage.title} yang masih bikin ragu atau soal latihan yang ingin kita bedah pelan-pelan? Tulis atau unggah file soalnya di sini ya.`
+        : 'Hai! Mau tanya konsep kuliah, memecahkan soal yang bikin bingung, atau diskusi materi apa hari ini? Aku siap bantu jelaskan pelan-pelan sampai paham.',
     },
   ]);
-
-  const [draft, setDraft] = useState('');
+  const [input, setInput] = useState('');
+  const [attachment, setAttachment] = useState<NoteAttachment | null>(null);
+  const [isParsingFile, setIsParsingFile] = useState(false);
   const [isSending, setIsSending] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const abortRef = useRef<AbortController | null>(null);
-  const listBottomRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    abortRef.current?.abort();
-    abortRef.current = null;
-    setIsSending(false);
-    setErrorMsg(null);
-    setMessages([
-      {
-        id: `welcome-${Date.now()}`,
-        role: 'assistant',
-        text: studyPackage
-          ? `Halo! Aku siap menemani kamu memahami "${studyPackage.title}". Bagian mana yang mau dibedah lebih santai atau soal apa yang mau dipecahkan?`
-          : 'Halo! Mau tanya konsep kuliah, PR, atau soal hitungan apa sekarang? Tulis pertanyaan atau soalmu di bawah, nanti kita urai langkah demi langkah.',
-        suggestions: starterPrompts,
-      },
-    ]);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [contextKey]);
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [messages.length, isSending]);
 
   useEffect(() => {
     return () => {
-      abortRef.current?.abort();
-      abortRef.current = null;
+      abortControllerRef.current?.abort();
     };
   }, []);
 
-  useEffect(() => {
-    if (messages.length > 1) {
-      listBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  const handleAttachFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setError(null);
+    setIsParsingFile(true);
+    try {
+      const parsed = await parseStudyDocumentFile(file);
+      setAttachment(parsed);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Lampiran file belum berhasil dibaca.'
+      );
+    } finally {
+      setIsParsingFile(false);
+      e.target.value = '';
     }
-  }, [messages.length]);
+  };
 
-  const sendMessage = async (textToSend: string) => {
-    const clean = textToSend.trim();
-    if (!clean || isSending) return;
+  const handleSend = async (e: FormEvent) => {
+    e.preventDefault();
+    if (isSending || isParsingFile) return;
 
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
+    const cleanQuestion = input.trim();
+    if (!cleanQuestion && !attachment) {
+      setError('Tulis pertanyaanmu atau lampirkan file dulu ya.');
+      return;
+    }
+
+    const activeAttachment = attachment;
+    const userDisplayText = cleanQuestion
+      ? activeAttachment
+        ? `${cleanQuestion}\n[Lampiran: ${activeAttachment.fileName}]`
+        : cleanQuestion
+      : `Tolong bantu jelaskan atau pecahkan isi lampiran: ${activeAttachment?.fileName}`;
 
     const userMsg: ChatMessage = {
       id: `user-${Date.now()}`,
       role: 'user',
-      text: clean,
+      text: userDisplayText,
     };
 
     const nextHistory = [...messages, userMsg];
     setMessages(nextHistory);
-    setDraft('');
-    setErrorMsg(null);
+    setInput('');
+    setAttachment(null);
+    setError(null);
     setIsSending(true);
 
-    try {
-      const lessonContext = studyPackage
-        ? {
-            title: studyPackage.title,
-            subjectContext: studyPackage.subjectContext,
-            overviewSummary: studyPackage.overview?.bigPicture,
-            notesSummary: (studyPackage.studyNotes ?? [])
-              .map((n) => `${n.label}: ${n.content}`)
-              .join(' | '),
-            sectionsSummary: (studyPackage.sections ?? [])
-              .map((s) => `${s.heading} — ${s.keyTakeaway ?? s.paragraphs[0] ?? ''}`)
-              .join('\n')
-              .slice(0, 2600),
-          }
-        : undefined;
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
-      const data = await postStudyApi<{
-        reply?: string;
-        suggestions?: string[];
-      }>(
+    const lessonContext = studyPackage
+      ? [
+          `Topik Aktif: ${studyPackage.title}`,
+          studyPackage.overview?.bigPicture
+            ? `Gambaran Umum: ${studyPackage.overview.bigPicture}`
+            : '',
+          studyPackage.sections
+            .slice(0, 3)
+            .map((s) => `${s.heading}: ${s.keyTakeaway || s.paragraphs[0] || ''}`)
+            .join('\n'),
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : undefined;
+
+    try {
+      const data = await postStudyApi<{ reply?: string }>(
         '/api/study/chat',
         {
-          message: clean,
-          history: messages
-            .filter((m) => !m.id.startsWith('welcome-'))
-            .slice(-6)
-            .map((m) => ({ role: m.role, text: m.text })),
+          question: cleanQuestion || userDisplayText,
           lessonContext,
+          history: nextHistory.slice(-10).map((m) => ({
+            role: m.role,
+            text: m.text,
+          })),
+          notesText: activeAttachment?.textContent,
+          fileBase64: activeAttachment?.base64Data,
+          fileMimeType: activeAttachment?.mimeType,
+          fileName: activeAttachment?.fileName,
           mood,
         },
         undefined,
         { signal: controller.signal }
       );
 
-      if (controller.signal.aborted || abortRef.current !== controller) return;
+      if (controller.signal.aborted) return;
 
-      const replyText = data.reply?.trim();
-      if (!replyText) {
-        throw new Error('Maaf, jawaban AI masih kosong. Coba kirim ulang sebentar lagi ya.');
+      if (!data.reply || !data.reply.trim()) {
+        throw new Error('Maaf, jawaban AI belum diterima. Coba kirim ulang ya.');
       }
 
-      const assistantMsg: ChatMessage = {
-        id: `assistant-${Date.now()}`,
-        role: 'assistant',
-        text: replyText,
-        suggestions: Array.isArray(data.suggestions) ? data.suggestions : [],
-      };
-      setMessages((prev) => [...prev, assistantMsg]);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `assistant-${Date.now()}`,
+          role: 'assistant',
+          text: data.reply!.trim(),
+        },
+      ]);
     } catch (err) {
       if (
         controller.signal.aborted ||
@@ -164,178 +170,201 @@ export function ChatAiPanel({
       ) {
         return;
       }
-      setErrorMsg(
+      setError(
         err instanceof Error
           ? err.message
-          : 'Gagal terhubung ke teman belajar AI. Coba lagi sebentar ya.'
+          : 'Gagal terhubung ke Chat AI. Coba sebentar lagi ya.'
       );
     } finally {
-      if (abortRef.current === controller) {
-        abortRef.current = null;
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
         setIsSending(false);
       }
     }
   };
 
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    void sendMessage(draft);
-  };
-
-  const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      void sendMessage(draft);
-    }
-  };
-
-  const handleResetChat = () => {
-    abortRef.current?.abort();
-    setIsSending(false);
-    setErrorMsg(null);
-    setMessages([
-      {
-        id: `welcome-${Date.now()}`,
-        role: 'assistant',
-        text: studyPackage
-          ? `Obrolan disegarkan. Ada bagian dari "${studyPackage.title}" atau soal latihan yang ingin kita bedah pelan-pelan?`
-          : 'Obrolan baru siap! Tulis pertanyaan atau soal yang ingin dipecahkan di bawah ya.',
-        suggestions: starterPrompts,
-      },
-    ]);
-  };
+  const quickPrompts = studyPackage
+    ? [
+        `Jelaskan bagian paling sulit dari ${studyPackage.title}`,
+        'Kasih contoh soal dan langkah mengerjakannya',
+        'Buatkan jembatan keledai biar cepat hafal',
+      ]
+    : [
+        'Bantu pecahkan soal langkah demi langkah',
+        'Jelaskan konsep yang sering keluar di ujian',
+        'Kasih trik menghafal rumus dengan logika',
+      ];
 
   return (
     <section
-      aria-label="Tanya AI Teman Belajar"
+      aria-labelledby="chat-ai-heading"
+      data-testid="chat-ai-panel"
       className={
         embedded
           ? 'space-y-4'
-          : 'bg-[#FFFDFB] border border-[#E5D6D3] rounded-xl p-4 sm:p-6 space-y-5'
+          : 'spatial-card rounded-3xl p-5 sm:p-8 space-y-5'
       }
     >
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-[#F0E6E4]">
-        <div className="flex items-start gap-2.5 min-w-0">
-          <MessageCircle
-            className="w-5 h-5 text-[#B36274] shrink-0 mt-0.5"
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-hairline)]">
+        <div className="flex items-center gap-2">
+          <Sparkles
+            className="w-4 h-4 text-[var(--accent-matcha)]"
             aria-hidden="true"
           />
-          <div>
-            <h2 className="font-serif text-xl sm:text-2xl font-medium text-[#2D2627]">
-              Tanya AI · Teman Diskusi Belajar
-            </h2>
-            <p className="text-xs sm:text-sm text-[#756769]">
-              {studyPackage
-                ? `Terhubung dengan materi "${studyPackage.title}" — tanya konsep atau pecahkan soal apa saja.`
-                : 'Tulis soal, rumus, atau konsep yang masih bikin bingung untuk dibahas langkah demi langkah.'}
-            </p>
-          </div>
-        </div>
-
-        {messages.length > 1 && (
-          <button
-            type="button"
-            onClick={handleResetChat}
-            className="btn-editorial inline-flex items-center gap-1.5 text-xs font-medium text-[#756769] hover:text-[#2D2627] bg-[#F7EFEF] border border-[#E5D6D3] min-h-[38px] px-3 py-1.5 rounded-lg cursor-pointer whitespace-nowrap"
+          <h2
+            id="chat-ai-heading"
+            className="font-serif text-xl sm:text-2xl font-medium text-[var(--text-primary)]"
           >
-            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Obrolan Baru</span>
-          </button>
+            Chat Belajar &amp; Pemecah Masalah AI
+          </h2>
+        </div>
+        {studyPackage && (
+          <span className="font-mono text-[11px] font-medium text-[#3D684A] bg-[#E8F0EA] border border-[#4A7C59]/25 rounded-full px-3 py-1 truncate max-w-[260px]">
+            Konteks: {studyPackage.title}
+          </span>
         )}
       </div>
 
-      {/* Message Feed */}
-      <div className="space-y-4 max-h-[460px] overflow-y-auto pr-1">
-        <AnimatePresence initial={false}>
-          {messages.map((msg) => {
-            const isUser = msg.role === 'user';
-            return (
-              <motion.div
-                key={msg.id}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.32, ease: EASE_CALM }}
-                className={`flex flex-col ${isUser ? 'items-end' : 'items-start'} space-y-2`}
+      {/* Chat Messages Thread */}
+      <div className="bg-[#FAF9F5] border border-[var(--border-hairline)] rounded-2xl p-4 sm:p-5 space-y-3.5 max-h-[420px] overflow-y-auto">
+        {messages.map((msg) => {
+          const isUser = msg.role === 'user';
+          return (
+            <motion.div
+              key={msg.id}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 1.0, ease: EASE_FLUID }}
+              className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}
+            >
+              <div
+                className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                  isUser
+                    ? 'bg-[var(--accent-matcha)] text-white whitespace-pre-line'
+                    : 'bg-white border border-[var(--border-hairline)] text-[var(--text-primary)]'
+                }`}
               >
-                <div
-                  className={`max-w-[92%] sm:max-w-[82%] rounded-xl px-4 py-3 text-sm sm:text-[15px] leading-relaxed whitespace-pre-line ${
-                    isUser
-                      ? 'bg-[#B36274] text-[#FFFDFB]'
-                      : 'bg-[#F7EFEF] border border-[#E5D6D3] text-[#2D2627]'
+                <p
+                  className={`text-[11px] font-semibold mb-1 ${
+                    isUser ? 'text-white/80' : 'text-[var(--accent-matcha)]'
                   }`}
                 >
-                  <MathText text={msg.text} />
+                  {isUser ? 'Kamu' : 'Tutor Belajar'}
+                </p>
+                <div className="space-y-2">
+                  {msg.text.split(/\n{2,}/).map((block, bIdx) => (
+                    <div key={bIdx}>
+                      <MathText text={block} />
+                    </div>
+                  ))}
                 </div>
-
-                {!isUser && msg.suggestions && msg.suggestions.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2 max-w-[92%] sm:max-w-[85%]">
-                    {msg.suggestions.map((suggestion) => (
-                      <button
-                        key={suggestion}
-                        type="button"
-                        disabled={isSending}
-                        onClick={() => void sendMessage(suggestion)}
-                        className="btn-editorial text-left text-xs text-[#9E5162] hover:text-[#2D2627] bg-[#FAF5F4] hover:bg-[#F7EFEF] border border-[#E5D6D3] rounded-lg px-3 py-2 cursor-pointer disabled:opacity-50"
-                      >
-                        {suggestion}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </motion.div>
-            );
-          })}
-        </AnimatePresence>
+              </div>
+            </motion.div>
+          );
+        })}
 
         {isSending && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="inline-flex items-center gap-2 bg-[#F7EFEF] border border-[#E5D6D3] rounded-xl px-4 py-3 text-xs text-[#756769]"
-          >
-            <span className="animate-pulse-soft-dot w-2 h-2 rounded-full bg-[#B36274]" />
-            <span>Sebentar ya, lagi menyusun penjelasan yang paling gampang dipahami...</span>
-          </motion.div>
+          <div className="flex justify-start">
+            <div className="bg-white border border-[var(--border-hairline)] rounded-2xl px-4 py-3 text-xs text-[var(--text-secondary)] animate-gentle-breathe">
+              Sedang memikirkan penjelasan yang paling mudah dipahami...
+            </div>
+          </div>
         )}
 
-        <div ref={listBottomRef} />
+        <div ref={bottomRef} />
       </div>
 
-      {errorMsg && (
+      {/* Quick Prompt Chips */}
+      <div className="flex flex-wrap gap-2">
+        {quickPrompts.map((prompt) => (
+          <button
+            key={prompt}
+            type="button"
+            onClick={() => setInput(prompt)}
+            disabled={isSending}
+            className="sticker-pill inline-flex items-center bg-[#FAF9F5] hover:bg-[#E8F0EA] border border-[var(--border-hairline)] rounded-full px-3.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            {prompt}
+          </button>
+        ))}
+      </div>
+
+      {/* Attachment Indicator */}
+      {attachment && (
+        <div className="inline-flex items-center gap-2 bg-[#E8F0EA] border border-[#4A7C59]/25 rounded-full pl-3.5 pr-1.5 py-1.5 text-xs text-[var(--text-primary)]">
+          <FileText
+            className="w-3.5 h-3.5 text-[var(--accent-matcha)]"
+            aria-hidden="true"
+          />
+          <span className="max-w-[220px] truncate font-medium">
+            {attachment.fileName}
+          </span>
+          <button
+            type="button"
+            onClick={() => setAttachment(null)}
+            aria-label="Hapus lampiran chat"
+            className="inline-flex items-center justify-center w-6 h-6 text-[var(--text-secondary)] hover:text-[#A64D37] cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
+      {error && (
         <p
           role="alert"
-          className="text-xs sm:text-sm text-[#9E5162] bg-[#F7EFEF] border border-[#C97A7E]/50 rounded-lg px-4 py-2.5"
+          className="text-xs text-[#A64D37] bg-[#F5EAE6] border border-[#D47259]/40 rounded-2xl px-3.5 py-2"
         >
-          {errorMsg}
+          {error}
         </p>
       )}
 
-      {/* Input Composer */}
-      <form onSubmit={handleSubmit} className="space-y-2.5 pt-2.5 border-t border-[#F0E6E4]">
-        <label htmlFor="study-chat-input" className="sr-only">
-          Tulis pertanyaan atau soal untuk dibahas AI
-        </label>
-        <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-end">
-          <textarea
-            id="study-chat-input"
-            rows={2}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={handleKeyDown}
-            disabled={isSending}
-            placeholder="Tanya konsep yang belum paham atau tempel soalmu di sini... (Enter untuk kirim)"
-            className="flex-1 bg-[#FAF5F4] border border-[#E5D6D3] rounded-lg px-4 py-3 text-sm text-[#2D2627] placeholder:text-[#756769]/65 focus:border-[#B36274] transition-colors duration-250 resize-y min-h-[52px]"
-          />
-          <button
-            type="submit"
-            disabled={isSending || !draft.trim()}
-            className="btn-editorial inline-flex items-center justify-center gap-2 bg-[#B36274] hover:bg-[#9E5162] disabled:opacity-55 text-[#FFFDFB] text-sm font-medium min-h-[48px] px-5 py-2.5 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+      {/* Composer Bar */}
+      <form onSubmit={handleSend} className="flex flex-col sm:flex-row gap-2.5">
+        <input
+          ref={fileInputRef}
+          id="chat-attachment-upload"
+          type="file"
+          accept=".pdf,.pptx,.docx,.xlsx,.csv,.txt,image/*"
+          onChange={(e) => void handleAttachFile(e)}
+          className="sr-only"
+        />
+
+        <div className="flex flex-1 items-center gap-2 bg-[#FAF9F5] border border-[var(--border-hairline)] rounded-full px-3 py-1.5 focus-within:border-[var(--accent-matcha)] transition-colors duration-1000 ease-[cubic-bezier(0.16,1,0.3,1)]">
+          <label
+            htmlFor="chat-attachment-upload"
+            title="Lampirkan PPTX, Word, Excel, PDF, atau Foto Soal"
+            className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] text-[var(--accent-matcha)] hover:bg-[#E8F0EA] rounded-full cursor-pointer transition-colors"
           >
-            <Send className="w-4 h-4" aria-hidden="true" />
-            <span>{isSending ? 'Menjawab...' : 'Kirim'}</span>
-          </button>
+            <Paperclip className="w-4 h-4" aria-hidden="true" />
+            <span className="sr-only">Lampirkan file atau gambar</span>
+          </label>
+
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => {
+              setInput(e.target.value);
+              if (error) setError(null);
+            }}
+            disabled={isSending || isParsingFile}
+            placeholder={
+              isParsingFile
+                ? 'Membaca isi lampiran...'
+                : 'Tanyakan soal yang bikin bingung atau minta contoh tambahan...'
+            }
+            className="flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/65 focus:outline-none min-h-[36px]"
+          />
         </div>
+
+        <button
+          type="submit"
+          disabled={isSending || isParsingFile}
+          className="btn-spatial inline-flex items-center justify-center gap-2 bg-[var(--accent-matcha)] hover:bg-[var(--accent-matcha-hover)] text-white disabled:opacity-60 text-sm font-medium min-h-[46px] px-5 py-2 rounded-full cursor-pointer whitespace-nowrap"
+        >
+          <Send className="w-4 h-4" aria-hidden="true" />
+          <span>{isSending ? 'Mengirim...' : 'Kirim'}</span>
+        </button>
       </form>
     </section>
   );

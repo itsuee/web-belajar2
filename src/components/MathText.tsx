@@ -50,7 +50,7 @@ export function MathText({ text, className = '' }: MathTextProps) {
             return (
               <span
                 key={index}
-                className="block my-1.5 font-mono text-sm text-[#2D2627]"
+                className="block my-1.5 font-mono text-sm text-[var(--text-primary)]"
               >
                 {formatReadableMathFallback(segment.content)}
               </span>

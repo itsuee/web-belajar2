@@ -18,7 +18,7 @@ interface ConceptAnimatorCardProps {
   topicTitle: string;
 }
 
-const EASE_CALM = [0.22, 1, 0.36, 1] as const;
+const EASE_FLUID = [0.16, 1, 0.3, 1] as const;
 
 interface NodeCoord {
   x: number;
@@ -80,13 +80,11 @@ export function ConceptAnimatorCard({
   const [isPlaying, setIsPlaying] = useState(true);
   const [isVideoOpen, setIsVideoOpen] = useState(false);
 
-  // Reset to step 0 when switching lessons
   useEffect(() => {
     setStepIdx(0);
     setIsPlaying(true);
   }, [animation.title, topicTitle]);
 
-  // Respect prefers-reduced-motion for auto-play initial state
   useEffect(() => {
     if (
       typeof window !== 'undefined' &&
@@ -100,7 +98,7 @@ export function ConceptAnimatorCard({
     if (!isPlaying || steps.length <= 1) return;
     const id = window.setInterval(() => {
       setStepIdx((prev) => (prev + 1) % steps.length);
-    }, 3400);
+    }, 3600);
     return () => window.clearInterval(id);
   }, [isPlaying, steps.length]);
 
@@ -126,54 +124,61 @@ export function ConceptAnimatorCard({
       <section
         aria-label="Kartu Animasi Konsep"
         data-testid="concept-animator-card"
-        className="bg-[#F7EFEF] border border-[#E5D6D3] rounded-xl p-4 sm:p-5"
+        className="spatial-card rounded-3xl p-4 sm:p-5"
       >
-        <div className="flex items-start justify-between gap-2 pb-3 border-b border-[#E5D6D3]">
+        <div className="flex items-start justify-between gap-2 pb-3 border-b border-[var(--border-hairline)]">
           <div className="min-w-0">
-            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#B36274]">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-matcha)]">
               <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Animasi Penjelasan</span>
             </div>
-            <h3 className="font-serif text-lg font-medium text-[#2D2627] leading-snug mt-0.5">
+            <h3 className="font-serif text-lg font-medium text-[var(--text-primary)] leading-snug mt-0.5">
               <MathText text={animation.title} />
             </h3>
-            <p className="text-xs text-[#756769] leading-relaxed mt-0.5">
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed mt-0.5">
               <MathText text={animation.subtitle} />
             </p>
           </div>
+          <span className="font-mono text-[11px] font-medium text-[#3D684A] bg-[#E8F0EA] border border-[#4A7C59]/20 rounded-full px-2.5 py-0.5 tabular-nums shrink-0">
+            Langkah {stepIdx + 1}/{Math.max(1, steps.length)}
+          </span>
         </div>
 
-        {/* Interactive SVG + Framer Motion Stage */}
-        <div className="mt-3.5 bg-[#FFFDFB] border border-[#E5D6D3] rounded-lg p-3 overflow-hidden">
+        {/* Interactive Matcha & Sky Mist SVG + Framer Motion Stage */}
+        <div className="mt-3.5 bg-[#FAF9F5] border border-[var(--border-hairline)] rounded-2xl p-3 overflow-hidden">
           <svg
             viewBox="0 0 360 176"
             className="w-full h-auto block select-none"
             role="img"
             aria-label={`Diagram animasi ${animation.title}`}
           >
-            {/* Soft Kinfolk Background Grid Accent */}
             <defs>
               <pattern
-                id="kinfolk-dots"
+                id="matcha-stage-dots"
                 width="16"
                 height="16"
                 patternUnits="userSpaceOnUse"
               >
-                <circle cx="2" cy="2" r="0.8" fill="#E5D6D3" />
+                <circle cx="2" cy="2" r="0.85" fill="#D2DCD4" />
               </pattern>
             </defs>
-            <rect width="360" height="176" rx="8" fill="url(#kinfolk-dots)" opacity="0.55" />
+            <rect
+              width="360"
+              height="176"
+              rx="10"
+              fill="url(#matcha-stage-dots)"
+              opacity="0.7"
+            />
 
-            {/* Cell outer contour when cell_city */}
             {animation.sceneKind === 'cell_city' && (
               <ellipse
                 cx="182"
                 cy="90"
                 rx="154"
                 ry="72"
-                fill="#FAF5F4"
-                fillOpacity="0.55"
-                stroke="#E5D6D3"
+                fill="#E8F0EA"
+                fillOpacity="0.6"
+                stroke="#A8C4AF"
                 strokeWidth="1.5"
                 strokeDasharray="5 4"
               />
@@ -182,7 +187,10 @@ export function ConceptAnimatorCard({
             {/* Connecting Flow Edges */}
             {coords.map((from, i) => {
               const to = coords[(i + 1) % coords.length];
-              if (!to || (animation.sceneKind !== 'cell_city' && i === coords.length - 1)) {
+              if (
+                !to ||
+                (animation.sceneKind !== 'cell_city' && i === coords.length - 1)
+              ) {
                 return null;
               }
               const isEdgeHot =
@@ -195,14 +203,16 @@ export function ConceptAnimatorCard({
                     y1={from.y}
                     x2={to.x}
                     y2={to.y}
-                    stroke={isEdgeHot ? '#B36274' : '#E5D6D3'}
+                    stroke={isEdgeHot ? '#4A7C59' : '#CBD6CF'}
                     strokeWidth={isEdgeHot ? 2.2 : 1.5}
                     strokeDasharray={isEdgeHot ? 'none' : '4 4'}
                   />
                   {isEdgeHot && isPlaying && (
                     <motion.circle
+                      cx={from.x}
+                      cy={from.y}
                       r="3.8"
-                      fill="#B36274"
+                      fill="#D47259"
                       initial={{ cx: from.x, cy: from.y, opacity: 0.4 }}
                       animate={{
                         cx: [from.x, to.x],
@@ -212,7 +222,7 @@ export function ConceptAnimatorCard({
                       transition={{
                         duration: 1.8,
                         repeat: Infinity,
-                        ease: EASE_CALM,
+                        ease: EASE_FLUID,
                       }}
                     />
                   )}
@@ -220,16 +230,19 @@ export function ConceptAnimatorCard({
               );
             })}
 
-            {/* Traveling Halo Highlight */}
+            {/* Traveling Halo Highlight (1.0s unhurried glide) */}
             {activeCoord && (
               <motion.circle
+                cx={activeCoord.x}
+                cy={activeCoord.y}
+                initial={{ cx: activeCoord.x, cy: activeCoord.y }}
                 animate={{ cx: activeCoord.x, cy: activeCoord.y }}
-                transition={{ duration: 0.55, ease: EASE_CALM }}
-                r="28"
-                fill="#B36274"
-                fillOpacity="0.1"
-                stroke="#B36274"
-                strokeOpacity="0.35"
+                transition={{ duration: 1.0, ease: EASE_FLUID }}
+                r="29"
+                fill="#4A7C59"
+                fillOpacity="0.12"
+                stroke="#4A7C59"
+                strokeOpacity="0.4"
                 strokeWidth="1.2"
               />
             )}
@@ -264,14 +277,14 @@ export function ConceptAnimatorCard({
                     y={coord.y - 18}
                     width="92"
                     height="36"
-                    rx="10"
+                    rx="11"
                     animate={{
-                      scale: isActive ? 1.05 : 1,
+                      scale: isActive ? 1.04 : 1,
                     }}
-                    transition={{ duration: 0.35, ease: EASE_CALM }}
+                    transition={{ duration: 1.0, ease: EASE_FLUID }}
                     style={{ transformOrigin: `${coord.x}px ${coord.y}px` }}
-                    fill={isActive ? '#B36274' : '#FFFDFB'}
-                    stroke={isActive ? '#9E5162' : '#E5D6D3'}
+                    fill={isActive ? '#4A7C59' : '#FFFFFF'}
+                    stroke={isActive ? '#3D684A' : '#CFD6D0'}
                     strokeWidth={isActive ? 1.8 : 1.3}
                   />
                   <text
@@ -280,7 +293,8 @@ export function ConceptAnimatorCard({
                     textAnchor="middle"
                     fontSize="10.5"
                     fontWeight="600"
-                    fill={isActive ? '#FFFDFB' : '#2D2627'}
+                    fontFamily="Plus Jakarta Sans, sans-serif"
+                    fill={isActive ? '#FFFFFF' : '#1F2421'}
                   >
                     {shortLabel}
                   </text>
@@ -290,30 +304,27 @@ export function ConceptAnimatorCard({
           </svg>
 
           {/* Animated Step Caption */}
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={currentStep?.id ?? stepIdx}
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.28, ease: EASE_CALM }}
-              className="mt-2.5 pt-2.5 border-t border-[#F0E6E4] space-y-1"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-[#2D2627]">
-                  <MathText text={currentStep?.title} />
-                </p>
-                {currentStep?.flowLabel && (
-                  <span className="text-[11px] font-medium text-[#5C7A6B] bg-[#E7EFEA] px-2 py-0.5 rounded-full shrink-0">
-                    {currentStep.flowLabel}
-                  </span>
-                )}
-              </div>
-              <p className="text-xs leading-relaxed text-[#756769]">
-                <MathText text={currentStep?.caption} />
+          <motion.div
+            key={currentStep?.id ?? stepIdx}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 1.0, ease: EASE_FLUID }}
+            className="mt-2.5 pt-2.5 border-t border-[var(--border-hairline)] space-y-1"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1 sm:gap-2">
+              <p className="text-xs font-semibold text-[var(--text-primary)]">
+                <MathText text={currentStep?.title} />
               </p>
-            </motion.div>
-          </AnimatePresence>
+              {currentStep?.flowLabel && (
+                <span className="font-mono text-[11px] font-medium text-[#A64D37] sm:shrink-0">
+                  {currentStep.flowLabel}
+                </span>
+              )}
+            </div>
+            <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+              <MathText text={currentStep?.caption} />
+            </p>
+          </motion.div>
         </div>
 
         {/* Transport Controls + Step Scrubber */}
@@ -323,16 +334,16 @@ export function ConceptAnimatorCard({
               type="button"
               onClick={() => setIsPlaying((p) => !p)}
               aria-label={isPlaying ? 'Jeda animasi konsep' : 'Putar animasi konsep'}
-              className="btn-editorial inline-flex items-center gap-1.5 bg-[#FFFDFB] hover:bg-[#FAF5F4] border border-[#E5D6D3] text-[#2D2627] text-xs font-medium min-h-[34px] px-3 rounded-lg cursor-pointer"
+              className="btn-spatial inline-flex items-center gap-1.5 bg-[var(--accent-matcha)] hover:bg-[var(--accent-matcha-hover)] text-white text-xs font-medium min-h-[36px] px-3.5 rounded-full cursor-pointer"
             >
               {isPlaying ? (
                 <>
-                  <Pause className="w-3.5 h-3.5 text-[#B36274]" aria-hidden="true" />
+                  <Pause className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Jeda</span>
                 </>
               ) : (
                 <>
-                  <Play className="w-3.5 h-3.5 text-[#B36274]" aria-hidden="true" />
+                  <Play className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Putar</span>
                 </>
               )}
@@ -345,14 +356,17 @@ export function ConceptAnimatorCard({
                 setIsPlaying(true);
               }}
               aria-label="Ulangi animasi dari langkah pertama"
-              className="btn-editorial inline-flex items-center justify-center bg-[#FFFDFB] hover:bg-[#FAF5F4] border border-[#E5D6D3] text-[#756769] hover:text-[#2D2627] min-w-[34px] min-h-[34px] rounded-lg cursor-pointer"
+              className="btn-spatial inline-flex items-center justify-center bg-[#FAF9F5] hover:bg-[#E8F0EA] border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] min-w-[36px] min-h-[36px] rounded-full cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
 
-          {/* Clickable Step Scrubber */}
-          <div className="flex items-center gap-1" role="group" aria-label="Pilih tahap animasi">
+          <div
+            className="flex items-center gap-1"
+            role="group"
+            aria-label="Pilih tahap animasi"
+          >
             {steps.map((step, i) => {
               const active = i === stepIdx;
               return (
@@ -365,10 +379,10 @@ export function ConceptAnimatorCard({
                   }}
                   aria-label={`Tahap ${i + 1}: ${step.title}`}
                   aria-pressed={active}
-                  className={`min-w-[28px] h-7 px-2 rounded-md text-xs font-mono tabular-nums transition-colors cursor-pointer ${
+                  className={`min-w-[32px] min-h-[34px] px-2 rounded-full text-xs font-mono tabular-nums transition-all duration-1000 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer ${
                     active
-                      ? 'bg-[#B36274] text-[#FFFDFB] font-semibold'
-                      : 'bg-[#FFFDFB] border border-[#E5D6D3] text-[#756769] hover:text-[#2D2627]'
+                      ? 'bg-[var(--accent-matcha)] text-white font-semibold'
+                      : 'bg-[#FAF9F5] border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   {i + 1}
@@ -383,14 +397,14 @@ export function ConceptAnimatorCard({
           type="button"
           onClick={() => setIsVideoOpen(true)}
           data-testid="open-video-animation-btn"
-          className="btn-editorial mt-3 w-full inline-flex items-center justify-center gap-2 bg-[#FFFDFB] hover:bg-[#FAF5F4] border border-[#E5D6D3] text-[#B36274] hover:text-[#9E5162] text-xs font-medium min-h-[40px] px-3.5 py-2 rounded-lg cursor-pointer"
+          className="btn-spatial mt-3 w-full inline-flex items-center justify-center gap-2 bg-[#E6EFF5] hover:bg-[#DCE9F2] border border-[#3F6885]/20 text-[#1F2421] text-xs font-semibold min-h-[42px] px-3.5 py-2 rounded-full cursor-pointer"
         >
-          <Video className="w-3.5 h-3.5" aria-hidden="true" />
+          <Video className="w-3.5 h-3.5 text-[#3B6984]" aria-hidden="true" />
           <span>Tonton Video Animasi Terkait</span>
         </button>
       </section>
 
-      {/* In-App Video Animation Drawer / Modal (Zero window.open) */}
+      {/* In-App Video Animation Modal */}
       <AnimatePresence>
         {isVideoOpen && (
           <div
@@ -403,27 +417,27 @@ export function ConceptAnimatorCard({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.25 }}
+              transition={{ duration: 1.0, ease: EASE_FLUID }}
               onClick={() => setIsVideoOpen(false)}
-              className="fixed inset-0 bg-[#2D2627]/35"
+              className="fixed inset-0 bg-[#1F2421]/30 backdrop-blur-[4px]"
             />
 
             <motion.div
-              initial={{ opacity: 0, y: 12, scale: 0.98 }}
+              initial={{ opacity: 0, y: 14, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 8, scale: 0.98 }}
-              transition={{ duration: 0.32, ease: EASE_CALM }}
+              exit={{ opacity: 0, y: 10, scale: 0.96 }}
+              transition={{ duration: 1.0, ease: EASE_FLUID }}
               data-testid="video-animation-drawer"
-              className="relative z-10 w-full max-w-lg bg-[#FFFDFB] border border-[#E5D6D3] rounded-xl p-5 sm:p-6 space-y-4"
+              className="relative z-10 w-full max-w-lg spatial-card rounded-3xl p-5 sm:p-6 space-y-4"
             >
-              <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#F0E6E4]">
+              <div className="flex items-start justify-between gap-3 pb-3 border-b border-[var(--border-hairline)]">
                 <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#B36274]">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-matcha)]">
                     Video Animasi Pendukung
                   </p>
                   <h4
                     id="video-animation-drawer-title"
-                    className="font-serif text-xl font-medium text-[#2D2627] mt-0.5"
+                    className="font-serif text-xl font-medium text-[var(--text-primary)] mt-0.5"
                   >
                     {animation.videoTitleHint || `Video Animasi: ${topicTitle}`}
                   </h4>
@@ -433,14 +447,14 @@ export function ConceptAnimatorCard({
                   type="button"
                   onClick={() => setIsVideoOpen(false)}
                   aria-label="Tutup panel video animasi"
-                  className="btn-editorial inline-flex items-center justify-center min-w-[38px] min-h-[38px] rounded-lg text-[#756769] hover:text-[#2D2627] hover:bg-[#F7EFEF] cursor-pointer"
+                  className="btn-spatial inline-flex items-center justify-center min-w-[40px] min-h-[40px] -mr-1 rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[#FAF9F5] cursor-pointer"
                 >
                   <X className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
 
               {embedUrl ? (
-                <div className="aspect-video w-full rounded-lg overflow-hidden border border-[#E5D6D3] bg-[#F7EFEF]">
+                <div className="aspect-video w-full rounded-2xl overflow-hidden border border-[var(--border-hairline)] bg-[#FAF9F5]">
                   <iframe
                     src={embedUrl}
                     title={animation.videoTitleHint || topicTitle}
@@ -450,14 +464,13 @@ export function ConceptAnimatorCard({
                   />
                 </div>
               ) : (
-                <div className="bg-[#F7EFEF] border border-[#E5D6D3] rounded-lg p-4 space-y-2.5">
-                  <p className="text-sm text-[#2D2627] leading-relaxed">
-                    Supaya langsung melihat visual gerak 3D-nya, kamu bisa buka
-                    video animasi yang paling cocok untuk topik ini di YouTube:
+                <div className="spatial-butter-callout p-4 space-y-2.5">
+                  <p className="text-sm text-[var(--text-primary)] leading-relaxed">
+                    Supaya langsung melihat visual gerak 3D-nya, kamu bisa buka video animasi yang paling cocok untuk topik ini di YouTube:
                   </p>
-                  <div className="bg-[#FFFDFB] border border-[#E5D6D3] rounded-md px-3.5 py-2.5 text-xs text-[#756769]">
+                  <div className="bg-white border border-[var(--border-hairline)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--text-secondary)]">
                     Kata kunci pilihan:{' '}
-                    <span className="font-medium text-[#2D2627]">
+                    <span className="font-semibold text-[var(--text-primary)]">
                       {animation.videoSearchQuery}
                     </span>
                   </div>
@@ -469,7 +482,7 @@ export function ConceptAnimatorCard({
                   href={searchUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="btn-editorial inline-flex items-center gap-2 bg-[#B36274] hover:bg-[#9E5162] text-[#FFFDFB] text-xs font-medium min-h-[40px] px-4 py-2 rounded-lg"
+                  className="btn-spatial inline-flex items-center gap-2 bg-[var(--accent-matcha)] hover:bg-[var(--accent-matcha-hover)] text-white text-xs font-medium min-h-[42px] px-4 py-2 rounded-full"
                 >
                   <span>Cari Video Animasi di YouTube</span>
                   <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
@@ -478,7 +491,7 @@ export function ConceptAnimatorCard({
                 <button
                   type="button"
                   onClick={() => setIsVideoOpen(false)}
-                  className="btn-editorial text-xs font-medium text-[#756769] hover:text-[#2D2627] min-h-[40px] px-3 rounded-lg cursor-pointer"
+                  className="btn-spatial text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] min-h-[42px] px-4 rounded-full cursor-pointer"
                 >
                   Tutup
                 </button>

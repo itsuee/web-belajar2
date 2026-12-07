@@ -1,8 +1,24 @@
-import { useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
-import { Compass, ListTree, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { motion } from 'motion/react';
+import {
+  Compass,
+  Maximize2,
+  Minus,
+  Plus,
+  Sparkles,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import type { MindmapData } from '../types/study';
-import { computeMindmapLayout } from '../utils/mindmapLayout';
+import {
+  BRANCH_HALF_H,
+  BRANCH_HALF_W,
+  computeMindmapLayout,
+  ROOT_HALF_H,
+  ROOT_HALF_W,
+  SUB_HALF_H,
+  SUB_HALF_W,
+} from '../utils/mindmapLayout';
 import { stripMathForPlainSvg } from '../utils/mathFormat';
 import { MathText } from './MathText';
 
@@ -11,600 +27,521 @@ interface MindmapTabProps {
   lessonTitle: string;
 }
 
-type SelectedItem =
-  | { kind: 'center' }
-  | { kind: 'branch'; branchId: string }
-  | { kind: 'sub'; branchId: string; subId: string };
-
-const EASE_CALM = [0.22, 1, 0.36, 1] as const;
-
-function truncateLabel(text: string, maxChars: number): string {
-  const clean = stripMathForPlainSvg(text).trim();
-  if (clean.length <= maxChars) return clean;
-  return `${clean.slice(0, maxChars - 1).trim()}…`;
-}
+const EASE_FLUID = [0.16, 1, 0.3, 1] as const;
 
 export function MindmapTab({ mindmap, lessonTitle }: MindmapTabProps) {
-  const [viewMode, setViewMode] = useState<'orbital' | 'list'>('orbital');
-  const [zoom, setZoom] = useState(1);
-  const [selected, setSelected] = useState<SelectedItem>(() => {
-    const first = mindmap.branches[0];
-    return first ? { kind: 'branch', branchId: first.id } : { kind: 'center' };
-  });
+  const [selectedId, setSelectedId] = useState<string>('center');
+  const [collapsedBranchIds, setCollapsedBranchIds] = useState<string[]>([]);
+  const [zoomScale, setZoomScale] = useState<number>(1);
 
-  const layout = useMemo(() => computeMindmapLayout(mindmap), [mindmap]);
+  useEffect(() => {
+    setSelectedId('center');
+    setCollapsedBranchIds([]);
+    setZoomScale(1);
+  }, [mindmap.centerLabel, lessonTitle]);
 
-  const activeBranch = useMemo(() => {
-    if (selected.kind === 'center') return null;
-    return (
-      layout.branches.find((b) => b.id === selected.branchId) ??
-      layout.branches[0] ??
-      null
+  const layout = computeMindmapLayout(mindmap, { collapsedBranchIds });
+  const selectedBranch =
+    layout.branches.find(
+      (b) => b.id === selectedId || b.subNodes.some((s) => s.id === selectedId)
+    ) ?? null;
+  const selectedSub =
+    selectedBranch?.subNodes.find((s) => s.id === selectedId) ?? null;
+
+  const toggleBranchCollapse = (branchId: string) => {
+    setCollapsedBranchIds((prev) =>
+      prev.includes(branchId)
+        ? prev.filter((id) => id !== branchId)
+        : [...prev, branchId]
     );
-  }, [layout.branches, selected]);
-
-  const activeSub = useMemo(() => {
-    if (selected.kind !== 'sub' || !activeBranch) return null;
-    return activeBranch.subNodes.find((s) => s.id === selected.subId) ?? null;
-  }, [activeBranch, selected]);
-
-  const activeBranchId =
-    selected.kind === 'center' ? null : activeBranch?.id ?? null;
-
-  const handleResetView = () => {
-    setZoom(1);
-    const first = layout.branches[0];
-    setSelected(first ? { kind: 'branch', branchId: first.id } : { kind: 'center' });
   };
 
+  const handleZoomOut = () => {
+    setZoomScale((prev) => Math.max(0.7, Number((prev - 0.15).toFixed(2))));
+  };
+
+  const handleZoomIn = () => {
+    setZoomScale((prev) => Math.min(1.45, Number((prev + 0.15).toFixed(2))));
+  };
+
+  const handleFit = () => {
+    setZoomScale(1);
+  };
+
+  const centerText = stripMathForPlainSvg(layout.centerLabel || lessonTitle);
+
   return (
-    <div className="space-y-6">
-      {/* Header Controls */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-[#EAD8DD]">
-        <div className="min-w-0">
-          <h2 className="font-serif text-xl sm:text-2xl font-medium text-[#2E2327]">
-            Peta Konsep ({layout.branches.length} Cabang Utama)
-          </h2>
-          <p className="text-sm text-[#6E5B61] mt-0.5">
-            Ketuk simpul mana saja untuk melihat keterkaitan antar konsep pada materi{' '}
-            <span className="text-[#2E2327] font-medium">{lessonTitle}</span>.
+    <div data-testid="mindmap-tab" className="space-y-6">
+      {/* Header + Zoom & Fit Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-[var(--border-hairline)]">
+        <div>
+          <h3 className="font-serif text-xl sm:text-2xl font-medium text-[var(--text-primary)]">
+            Peta Konsep Hierarkis: <MathText text={lessonTitle} />
+          </h3>
+          <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
+            Alur konsep dari atas ke bawah. Klik simpul untuk rincian, atau tekan + / − untuk buka-tutup cabang.
           </p>
         </div>
 
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
-          <div
-            role="group"
-            aria-label="Tampilan peta konsep"
-            className="inline-flex items-center bg-[#F8ECEF] border border-[#EAD8DD] rounded-lg p-1 gap-1"
-          >
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="inline-flex items-center gap-1 bg-[#FAF9F5] border border-[var(--border-hairline)] rounded-full p-1">
             <button
               type="button"
-              onClick={() => setViewMode('orbital')}
-              aria-pressed={viewMode === 'orbital'}
-              className={`btn-editorial inline-flex items-center gap-1.5 text-xs font-medium min-h-[38px] px-3 py-1.5 rounded-md cursor-pointer whitespace-nowrap ${
-                viewMode === 'orbital'
-                  ? 'bg-[#B85D74] text-[#FDF7F8]'
-                  : 'text-[#6E5B61] hover:text-[#2E2327]'
-              }`}
+              onClick={handleZoomOut}
+              aria-label="Perkecil peta konsep"
+              data-testid="mindmap-zoom-out"
+              className="inline-flex items-center justify-center w-7 h-7 rounded-full hover:bg-white text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
             >
-              <Compass className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Peta Orbital</span>
+              <ZoomOut className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
-
+            <span className="font-mono text-[11px] font-semibold text-[var(--text-primary)] px-1.5 tabular-nums min-w-[44px] text-center">
+              {Math.round(zoomScale * 100)}%
+            </span>
             <button
               type="button"
-              onClick={() => setViewMode('list')}
-              aria-pressed={viewMode === 'list'}
-              className={`btn-editorial inline-flex items-center gap-1.5 text-xs font-medium min-h-[38px] px-3 py-1.5 rounded-md cursor-pointer whitespace-nowrap ${
-                viewMode === 'list'
-                  ? 'bg-[#B85D74] text-[#FDF7F8]'
-                  : 'text-[#6E5B61] hover:text-[#2E2327]'
-              }`}
+              onClick={handleZoomIn}
+              aria-label="Perbesar peta konsep"
+              data-testid="mindmap-zoom-in"
+              className="inline-flex items-center justify-center w-7 h-7 rounded-full hover:bg-white text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
             >
-              <ListTree className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Alur Ringkas</span>
+              <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
 
-          {viewMode === 'orbital' && (
-            <div className="inline-flex items-center gap-1 bg-[#FFFBFB] border border-[#EAD8DD] rounded-lg p-1">
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.max(0.85, Number((z - 0.15).toFixed(2))))}
-                aria-label="Perkecil peta konsep"
-                className="btn-editorial inline-flex items-center justify-center min-w-[36px] min-h-[36px] rounded text-[#6E5B61] hover:text-[#2E2327] cursor-pointer"
-              >
-                <ZoomOut className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-              <span className="text-xs font-mono text-[#6E5B61] tabular-nums px-1.5">
-                {Math.round(zoom * 100)}%
-              </span>
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.min(1.45, Number((z + 0.15).toFixed(2))))}
-                aria-label="Perbesar peta konsep"
-                className="btn-editorial inline-flex items-center justify-center min-w-[36px] min-h-[36px] rounded text-[#6E5B61] hover:text-[#2E2327] cursor-pointer"
-              >
-                <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={handleResetView}
-                aria-label="Atur ulang posisi peta konsep"
-                className="btn-editorial inline-flex items-center justify-center min-w-[36px] min-h-[36px] rounded text-[#6E5B61] hover:text-[#2E2327] cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={handleFit}
+            data-testid="mindmap-fit-btn"
+            className="btn-spatial inline-flex items-center gap-1.5 bg-[#FAF9F5] hover:bg-white border border-[var(--border-hairline)] text-xs font-medium text-[var(--text-primary)] min-h-[34px] px-3 rounded-full cursor-pointer"
+          >
+            <Maximize2 className="w-3.5 h-3.5 text-[var(--accent-matcha)]" aria-hidden="true" />
+            <span>Fit</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSelectedId('center')}
+            className={`btn-spatial inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 min-h-[34px] rounded-full cursor-pointer ${
+              selectedId === 'center'
+                ? 'bg-[var(--accent-matcha)] text-white'
+                : 'bg-[#E8F0EA] border border-[#4A7C59]/25 text-[#3D684A]'
+            }`}
+          >
+            <Compass className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Pusat</span>
+          </button>
         </div>
       </div>
 
-      {viewMode === 'orbital' ? (
-        <div className="space-y-5">
-          {/* Interactive Botanical Orbital Canvas */}
-          <div className="relative bg-[#FFFBFB] border border-[#EAD8DD] rounded-xl overflow-hidden">
-            <div className="overflow-x-auto overflow-y-hidden p-2 sm:p-4">
-              <div
-                className="mx-auto transition-transform duration-500 origin-center"
-                style={{
-                  transform: `scale(${zoom})`,
-                  minWidth: '640px',
-                  maxWidth: '920px',
-                }}
-              >
-                <svg
-                  viewBox={`0 0 ${layout.width} ${layout.height}`}
-                  role="img"
-                  aria-label={`Peta konsep orbital untuk ${layout.centerLabel}`}
-                  className="w-full h-auto select-none"
+      {/* Color Depth Legend */}
+      <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-[var(--text-secondary)]">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-3 h-3 rounded-full bg-[#4A7C59]" aria-hidden="true" />
+          <span>Konsep Utama</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span
+            className="w-3 h-3 rounded-full bg-[#E6EFF5] border border-[#3F6885]/40"
+            aria-hidden="true"
+          />
+          <span>Cabang Inti (Tier 1)</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span
+            className="w-3 h-3 rounded-full bg-[#F7F1DF] border border-[#967E36]/40"
+            aria-hidden="true"
+          />
+          <span>Sub-Konsep (Tier 2)</span>
+        </span>
+      </div>
+
+      {/* Top-to-Bottom Orthogonal Elbow Hierarchy SVG Stage */}
+      <div className="bg-[#FAF9F5] border border-[var(--border-hairline)] rounded-2xl p-3 sm:p-4 overflow-hidden">
+        <div className="w-full overflow-x-auto">
+          <div
+            className="mx-auto min-w-[540px] sm:min-w-0 transition-[width] duration-1000 ease-[cubic-bezier(0.16,1,0.3,1)]"
+            style={{
+              width: `${Math.round(zoomScale * 100)}%`,
+              ...(zoomScale > 1
+                ? { minWidth: `${Math.round(720 * zoomScale)}px` }
+                : {}),
+            }}
+          >
+            <svg
+              viewBox={`0 0 ${layout.width} ${layout.height}`}
+              className="w-full h-auto block select-none"
+              role="img"
+              aria-label={`Peta konsep hierarkis ${layout.centerLabel}`}
+            >
+              <defs>
+                <pattern
+                  id="mindmap-matcha-dots"
+                  width="22"
+                  height="22"
+                  patternUnits="userSpaceOnUse"
                 >
-                  <defs>
-                    <radialGradient id="petalGlow" cx="50%" cy="50%" r="50%">
-                      <stop offset="0%" stopColor="#F8ECEF" stopOpacity="0.95" />
-                      <stop offset="65%" stopColor="#FDF7F8" stopOpacity="0.45" />
-                      <stop offset="100%" stopColor="#FDF7F8" stopOpacity="0" />
-                    </radialGradient>
-                    <linearGradient id="coreGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stopColor="#B85D74" />
-                      <stop offset="100%" stopColor="#A14D63" />
-                    </linearGradient>
-                  </defs>
+                  <circle cx="2" cy="2" r="0.95" fill="#D5DDD6" />
+                </pattern>
+              </defs>
 
-                  {/* Soft concentric orbital guide rings */}
-                  <circle
-                    cx={layout.centerX}
-                    cy={layout.centerY}
-                    r={260}
-                    fill="url(#petalGlow)"
-                  />
-                  <ellipse
-                    cx={layout.centerX}
-                    cy={layout.centerY}
-                    rx={275}
-                    ry={185}
-                    fill="none"
-                    stroke="#EAD8DD"
-                    strokeDasharray="4 6"
-                    strokeWidth="1.2"
-                    opacity="0.9"
-                  />
-                  <ellipse
-                    cx={layout.centerX}
-                    cy={layout.centerY}
-                    rx={420}
-                    ry={295}
-                    fill="none"
-                    stroke="#EAD8DD"
-                    strokeDasharray="2 7"
-                    strokeWidth="1"
-                    opacity="0.6"
-                  />
+              <rect
+                width={layout.width}
+                height={layout.height}
+                rx="18"
+                fill="#FAF9F5"
+              />
+              <rect
+                width={layout.width}
+                height={layout.height}
+                rx="18"
+                fill="url(#mindmap-matcha-dots)"
+                opacity="0.75"
+              />
 
-                  {/* Secondary twigs & sub-nodes */}
-                  {layout.branches.map((branch) => {
-                    const isBranchFocused =
-                      activeBranchId === null || activeBranchId === branch.id;
-                    return branch.subNodes.map((sub) => {
-                      const isSubSelected =
-                        selected.kind === 'sub' && selected.subId === sub.id;
-                      return (
-                        <g
-                          key={sub.id}
-                          style={{
-                            opacity: isBranchFocused ? 1 : 0.62,
-                            transition: 'opacity 360ms cubic-bezier(0.22, 1, 0.36, 1)',
-                          }}
-                        >
-                          <path
-                            d={sub.stemPath}
-                            fill="none"
-                            stroke={isSubSelected ? '#B85D74' : '#DFC4CB'}
-                            strokeWidth={isSubSelected ? 2.2 : 1.5}
-                            strokeLinecap="round"
-                          />
-                          <g
-                            onClick={() =>
-                              setSelected({
-                                kind: 'sub',
-                                branchId: branch.id,
-                                subId: sub.id,
-                              })
-                            }
-                            className="cursor-pointer"
-                            role="button"
-                            tabIndex={0}
-                            aria-label={`Sub konsep: ${sub.label}`}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                setSelected({
-                                  kind: 'sub',
-                                  branchId: branch.id,
-                                  subId: sub.id,
-                                });
-                              }
-                            }}
-                          >
-                            <rect
-                              x={sub.x - 74}
-                              y={sub.y - 19}
-                              width={148}
-                              height={38}
-                              rx={10}
-                              fill={isSubSelected ? '#F8ECEF' : '#FFFBFB'}
-                              stroke={isSubSelected ? '#B85D74' : '#EAD8DD'}
-                              strokeWidth={isSubSelected ? 1.8 : 1.2}
-                            />
-                            <text
-                              x={sub.x}
-                              y={sub.y + 4}
-                              textAnchor="middle"
-                              fill={isSubSelected ? '#A14D63' : '#2E2327'}
-                              fontSize="11.5"
-                              fontWeight={isSubSelected ? '600' : '500'}
-                              fontFamily="Plus Jakarta Sans, system-ui, sans-serif"
-                            >
-                              {truncateLabel(sub.label, 20)}
-                            </text>
-                          </g>
-                        </g>
-                      );
-                    });
-                  })}
-
-                  {/* Primary organic stems & branch nodes */}
-                  {layout.branches.map((branch) => {
-                    const isFocused =
-                      activeBranchId === null || activeBranchId === branch.id;
-                    const isBranchSelected =
-                      selected.kind !== 'center' && activeBranch?.id === branch.id;
-                    const midX = Math.round((layout.centerX + branch.x) / 2);
-                    const midY = Math.round((layout.centerY + branch.y) / 2);
-
-                    return (
-                      <g
-                        key={branch.id}
-                        style={{
-                          opacity: isFocused ? 1 : 0.64,
-                          transition: 'opacity 360ms cubic-bezier(0.22, 1, 0.36, 1)',
-                        }}
-                      >
-                        <path
-                          d={branch.stemPath}
-                          fill="none"
-                          stroke={isBranchSelected ? '#B85D74' : '#C97A7E'}
-                          strokeWidth={isBranchSelected ? 2.6 : 1.8}
-                          strokeLinecap="round"
-                        />
-                        {/* Relation connector micro-label */}
-                        <rect
-                          x={midX - 44}
-                          y={midY - 10}
-                          width={88}
-                          height={20}
-                          rx={6}
-                          fill="#FDF7F8"
-                          stroke="#EAD8DD"
-                          strokeWidth="0.9"
-                        />
-                        <text
-                          x={midX}
-                          y={midY + 3.5}
-                          textAnchor="middle"
-                          fill="#6E5B61"
-                          fontSize="9.5"
-                          fontFamily="Plus Jakarta Sans, system-ui, sans-serif"
-                        >
-                          {truncateLabel(branch.relationLabel, 15)}
-                        </text>
-
-                        {/* Branch Node Card */}
-                        <g
-                          onClick={() =>
-                            setSelected({ kind: 'branch', branchId: branch.id })
-                          }
-                          className="cursor-pointer"
-                          role="button"
-                          tabIndex={0}
-                          aria-label={`Cabang ${branch.index + 1}: ${branch.title}`}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              setSelected({ kind: 'branch', branchId: branch.id });
-                            }
-                          }}
-                        >
-                          <rect
-                            x={branch.x - 94}
-                            y={branch.y - 28}
-                            width={188}
-                            height={56}
-                            rx={12}
-                            fill={isBranchSelected ? '#F8ECEF' : '#FFFBFB'}
-                            stroke={isBranchSelected ? '#B85D74' : '#DFC4CB'}
-                            strokeWidth={isBranchSelected ? 2.1 : 1.4}
-                          />
-                          <text
-                            x={branch.x}
-                            y={branch.y - 6}
-                            textAnchor="middle"
-                            fill="#B85D74"
-                            fontSize="10"
-                            fontWeight="600"
-                            fontFamily="Plus Jakarta Sans, system-ui, sans-serif"
-                          >
-                            Cabang {String(branch.index + 1).padStart(2, '0')}
-                          </text>
-                          <text
-                            x={branch.x}
-                            y={branch.y + 13}
-                            textAnchor="middle"
-                            fill="#2E2327"
-                            fontSize="13"
-                            fontWeight="600"
-                            fontFamily="Newsreader, Georgia, serif"
-                          >
-                            {truncateLabel(branch.title, 23)}
-                          </text>
-                        </g>
-                      </g>
-                    );
-                  })}
-
-                  {/* Central Botanical Core Node */}
-                  <g
-                    onClick={() => setSelected({ kind: 'center' })}
-                    className="cursor-pointer"
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`Pusat peta konsep: ${layout.centerLabel}`}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setSelected({ kind: 'center' });
-                      }
-                    }}
-                  >
-                    <rect
-                      x={layout.centerX - 108}
-                      y={layout.centerY - 40}
-                      width={216}
-                      height={80}
-                      rx={16}
-                      fill="url(#coreGrad)"
-                      stroke={selected.kind === 'center' ? '#2E2327' : '#FDF7F8'}
-                      strokeWidth={selected.kind === 'center' ? 2.2 : 1.5}
-                    />
-                    <text
-                      x={layout.centerX}
-                      y={layout.centerY - 12}
-                      textAnchor="middle"
-                      fill="#FDF7F8"
-                      opacity="0.86"
-                      fontSize="10"
-                      fontWeight="600"
-                      fontFamily="Plus Jakarta Sans, system-ui, sans-serif"
-                    >
-                      INTI MATERI
-                    </text>
-                    <text
-                      x={layout.centerX}
-                      y={layout.centerY + 11}
-                      textAnchor="middle"
-                      fill="#FDF7F8"
-                      fontSize="15.5"
-                      fontWeight="600"
-                      fontFamily="Newsreader, Georgia, serif"
-                    >
-                      {truncateLabel(layout.centerLabel, 24)}
-                    </text>
-                  </g>
-                </svg>
-              </div>
-            </div>
-
-            {/* Quick Branch Selector Strip */}
-            <div className="border-t border-[#EAD8DD] bg-[#FDF7F8]/80 px-4 py-3 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setSelected({ kind: 'center' })}
-                className={`btn-editorial text-xs font-medium min-h-[36px] px-3 py-1.5 rounded-lg border cursor-pointer whitespace-nowrap ${
-                  selected.kind === 'center'
-                    ? 'bg-[#B85D74] border-[#B85D74] text-[#FDF7F8]'
-                    : 'bg-[#FFFBFB] border-[#EAD8DD] text-[#6E5B61] hover:text-[#2E2327]'
-                }`}
-              >
-                Inti: {truncateLabel(layout.centerLabel, 22)}
-              </button>
-              {layout.branches.map((b) => {
-                const active = selected.kind !== 'center' && activeBranch?.id === b.id;
+              {/* 90-degree Orthogonal Elbow Connectors */}
+              {layout.branches.map((branch) => {
+                const isBranchSelected = selectedBranch?.id === branch.id;
                 return (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => setSelected({ kind: 'branch', branchId: b.id })}
-                    className={`btn-editorial text-xs font-medium min-h-[36px] px-3 py-1.5 rounded-lg border cursor-pointer whitespace-nowrap ${
-                      active
-                        ? 'bg-[#F8ECEF] border-[#B85D74] text-[#2E2327]'
-                        : 'bg-[#FFFBFB] border-[#EAD8DD] text-[#6E5B61] hover:text-[#2E2327]'
-                    }`}
-                  >
-                    {String(b.index + 1).padStart(2, '0')}. {b.title}
-                  </button>
+                  <g key={`stems-${branch.id}`}>
+                    <path
+                      d={branch.stemPath}
+                      fill="none"
+                      stroke={isBranchSelected ? '#4A7C59' : '#B7C6BC'}
+                      strokeWidth={isBranchSelected ? 2.8 : 2}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    {branch.subNodes.map((sub) => {
+                      const isSubHot =
+                        selectedId === sub.id || selectedId === branch.id;
+                      return (
+                        <path
+                          key={`substem-${sub.id}`}
+                          d={sub.stemPath}
+                          fill="none"
+                          stroke={isSubHot ? '#4A7C59' : '#CBD6CF'}
+                          strokeWidth={isSubHot ? 2.1 : 1.5}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      );
+                    })}
+                  </g>
                 );
               })}
-            </div>
-          </div>
 
-          {/* Editorial Inspector Panel for Selected Node */}
-          <AnimatePresence mode="wait">
-            <motion.section
-              key={
-                selected.kind === 'center'
-                  ? 'inspector-center'
-                  : selected.kind === 'sub'
-                  ? `inspector-${selected.subId}`
-                  : `inspector-${activeBranch?.id ?? 'none'}`
-              }
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.38, ease: EASE_CALM }}
-              aria-live="polite"
-              className="bg-[#F8ECEF] border border-[#EAD8DD] rounded-xl p-5 sm:p-6 space-y-4"
-            >
-              {selected.kind === 'center' ? (
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold text-[#B85D74]">
-                    Pusat Peta Konsep
-                  </p>
-                  <h3 className="font-serif text-xl font-medium text-[#2E2327]">
-                    <MathText text={layout.centerLabel} />
-                  </h3>
-                  <p className="text-sm sm:text-[15px] leading-relaxed text-[#2E2327]">
-                    <MathText text={layout.centerSummary} />
-                  </p>
-                </div>
-              ) : activeSub && activeBranch ? (
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs font-semibold text-[#B85D74]">
-                      Cabang {String(activeBranch.index + 1).padStart(2, '0')} ·{' '}
-                      <MathText text={activeBranch.title} />
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSelected({ kind: 'branch', branchId: activeBranch.id })
-                      }
-                      className="text-xs font-medium text-[#B85D74] hover:text-[#A14D63] underline underline-offset-4 cursor-pointer"
-                    >
-                      Lihat cabang induk
-                    </button>
-                  </div>
-                  <h3 className="font-serif text-xl font-medium text-[#2E2327]">
-                    <MathText text={activeSub.label} />
-                  </h3>
-                  <p className="text-sm sm:text-[15px] leading-relaxed text-[#2E2327]">
-                    <MathText text={activeSub.detail} />
-                  </p>
-                </div>
-              ) : activeBranch ? (
-                <div className="space-y-4">
-                  <div className="space-y-1.5">
-                    <p className="text-xs font-semibold text-[#B85D74]">
-                      Cabang {String(activeBranch.index + 1).padStart(2, '0')} ·{' '}
-                      {activeBranch.relationLabel}
-                    </p>
-                    <h3 className="font-serif text-xl font-medium text-[#2E2327]">
-                      <MathText text={activeBranch.title} />
-                    </h3>
-                    <p className="text-sm sm:text-[15px] leading-relaxed text-[#2E2327]">
-                      <MathText text={activeBranch.summary} />
-                    </p>
-                  </div>
-
-                  {activeBranch.subNodes.length > 0 && (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                      {activeBranch.subNodes.map((sub) => (
-                        <button
-                          key={sub.id}
-                          type="button"
-                          onClick={() =>
-                            setSelected({
-                              kind: 'sub',
-                              branchId: activeBranch.id,
-                              subId: sub.id,
-                            })
-                          }
-                          className="btn-editorial text-left bg-[#FFFBFB] hover:bg-[#FDF7F8] border border-[#EAD8DD] rounded-xl p-4 space-y-1 cursor-pointer"
-                        >
-                          <p className="text-xs font-semibold text-[#B85D74]">
-                            <MathText text={sub.label} />
-                          </p>
-                          <p className="text-xs sm:text-[13px] text-[#6E5B61] leading-relaxed">
-                            <MathText text={sub.detail} />
-                          </p>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ) : null}
-            </motion.section>
-          </AnimatePresence>
-        </div>
-      ) : (
-        /* Accessible Editorial Hierarchy View (Alur Ringkas) */
-        <div className="space-y-4">
-          <div className="bg-[#F8ECEF] border border-[#EAD8DD] rounded-xl p-5 sm:p-6 space-y-1.5">
-            <p className="text-xs font-semibold text-[#B85D74]">Inti Materi</p>
-            <h3 className="font-serif text-xl font-medium text-[#2E2327]">
-              <MathText text={layout.centerLabel} />
-            </h3>
-            <p className="text-sm text-[#6E5B61] leading-relaxed">
-              <MathText text={layout.centerSummary} />
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {layout.branches.map((branch) => (
-              <section
-                key={branch.id}
-                className="bg-[#FFFBFB] border border-[#EAD8DD] rounded-xl p-5 space-y-3"
-              >
-                <div>
-                  <p className="text-xs font-semibold text-[#B85D74]">
-                    {String(branch.index + 1).padStart(2, '0')} · {branch.relationLabel}
-                  </p>
-                  <h4 className="font-serif text-lg font-medium text-[#2E2327] mt-0.5">
-                    <MathText text={branch.title} />
-                  </h4>
-                  <p className="text-sm text-[#6E5B61] mt-1 leading-relaxed">
-                    <MathText text={branch.summary} />
-                  </p>
-                </div>
-
-                <ul className="space-y-2 border-t border-[#EAD8DD]/70 pt-3">
-                  {branch.subNodes.map((sub) => (
-                    <li
+              {/* Tier 2 Sub-Concept Cards (#F7F1DF Warm Buttercream) */}
+              {layout.branches.map((branch) =>
+                branch.subNodes.map((sub) => {
+                  const isSelected = selectedId === sub.id;
+                  const plainSub = stripMathForPlainSvg(sub.label);
+                  const shortSub =
+                    plainSub.length > 22
+                      ? `${plainSub.slice(0, 20).trim()}…`
+                      : plainSub;
+                  return (
+                    <g
                       key={sub.id}
-                      className="text-xs sm:text-[13.5px] leading-relaxed text-[#2E2327]"
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Sub-konsep: ${plainSub}`}
+                      onClick={() => setSelectedId(sub.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedId(sub.id);
+                        }
+                      }}
+                      className="cursor-pointer focus:outline-none"
                     >
-                      <span className="font-semibold text-[#2E2327]">
-                        <MathText text={sub.label} />:{' '}
-                      </span>
-                      <span className="text-[#6E5B61]">
-                        <MathText text={sub.detail} />
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))}
+                      <rect
+                        x={sub.x - SUB_HALF_W}
+                        y={sub.y - SUB_HALF_H}
+                        width={SUB_HALF_W * 2}
+                        height={SUB_HALF_H * 2}
+                        rx="12"
+                        fill={isSelected ? '#4A7C59' : '#F7F1DF'}
+                        stroke={isSelected ? '#3D684A' : '#C2B078'}
+                        strokeWidth={isSelected ? 2.2 : 1.3}
+                      />
+                      <text
+                        x={sub.x}
+                        y={sub.y + 4.5}
+                        textAnchor="middle"
+                        fontSize="12.5"
+                        fontWeight="600"
+                        fontFamily="Plus Jakarta Sans, sans-serif"
+                        fill={isSelected ? '#FFFFFF' : '#1F2421'}
+                      >
+                        {shortSub}
+                      </text>
+                    </g>
+                  );
+                })
+              )}
+
+              {/* Tier 1 Branch Cards (#E6EFF5 Sky Mist) + (+/-) Collapse Toggle */}
+              {layout.branches.map((branch) => {
+                const isSelected = selectedId === branch.id;
+                const plainTitle = stripMathForPlainSvg(branch.title);
+                const shortTitle =
+                  plainTitle.length > 22
+                    ? `${plainTitle.slice(0, 20).trim()}…`
+                    : plainTitle;
+                const plainRel = stripMathForPlainSvg(branch.relationLabel);
+                const shortRel =
+                  plainRel.length > 17
+                    ? `${plainRel.slice(0, 15).trim()}…`
+                    : plainRel;
+                const toggleCx = branch.x + BRANCH_HALF_W - 14;
+                const toggleCy = branch.y - BRANCH_HALF_H + 14;
+
+                return (
+                  <g key={branch.id}>
+                    <g
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Cabang konsep: ${plainTitle}`}
+                      onClick={() => setSelectedId(branch.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedId(branch.id);
+                        }
+                      }}
+                      className="cursor-pointer focus:outline-none"
+                    >
+                      <rect
+                        x={branch.x - BRANCH_HALF_W}
+                        y={branch.y - BRANCH_HALF_H}
+                        width={BRANCH_HALF_W * 2}
+                        height={BRANCH_HALF_H * 2}
+                        rx="15"
+                        fill={isSelected ? '#3D684A' : '#E6EFF5'}
+                        stroke={isSelected ? '#2F5239' : '#7396AE'}
+                        strokeWidth={isSelected ? 2.4 : 1.5}
+                      />
+                      <text
+                        x={branch.x - (branch.totalSubNodeCount > 0 ? 10 : 0)}
+                        y={branch.y - 7}
+                        textAnchor="middle"
+                        fontSize="10"
+                        fontWeight="600"
+                        fontFamily="JetBrains Mono, monospace"
+                        fill={isSelected ? '#E8F0EA' : '#3B6984'}
+                      >
+                        {shortRel}
+                      </text>
+                      <text
+                        x={branch.x}
+                        y={branch.y + 15}
+                        textAnchor="middle"
+                        fontSize="13.5"
+                        fontWeight="700"
+                        fontFamily="Plus Jakarta Sans, sans-serif"
+                        fill={isSelected ? '#FFFFFF' : '#1F2421'}
+                      >
+                        {shortTitle}
+                      </text>
+                    </g>
+
+                    {/* Expand / Collapse (+/-) Button */}
+                    {branch.totalSubNodeCount > 0 && (
+                      <g
+                        role="button"
+                        tabIndex={0}
+                        data-testid={`mindmap-toggle-${branch.id}`}
+                        aria-label={
+                          branch.isCollapsed
+                            ? `Tampilkan ${branch.totalSubNodeCount} sub-konsep dari ${plainTitle}`
+                            : `Sembunyikan sub-konsep dari ${plainTitle}`
+                        }
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleBranchCollapse(branch.id);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            toggleBranchCollapse(branch.id);
+                          }
+                        }}
+                        className="cursor-pointer focus:outline-none"
+                      >
+                        <circle
+                          cx={toggleCx}
+                          cy={toggleCy}
+                          r="9.5"
+                          fill="#FFFFFF"
+                          stroke="#4A7C59"
+                          strokeWidth="1.4"
+                        />
+                        {branch.isCollapsed ? (
+                          <g stroke="#4A7C59" strokeWidth="1.7" strokeLinecap="round">
+                            <line x1={toggleCx - 3.5} y1={toggleCy} x2={toggleCx + 3.5} y2={toggleCy} />
+                            <line x1={toggleCx} y1={toggleCy - 3.5} x2={toggleCx} y2={toggleCy + 3.5} />
+                          </g>
+                        ) : (
+                          <line
+                            x1={toggleCx - 3.5}
+                            y1={toggleCy}
+                            x2={toggleCx + 3.5}
+                            y2={toggleCy}
+                            stroke="#4A7C59"
+                            strokeWidth="1.7"
+                            strokeLinecap="round"
+                          />
+                        )}
+                      </g>
+                    )}
+                  </g>
+                );
+              })}
+
+              {/* Root Concept Node (Top Center — #4A7C59 Matcha Leaf Green) */}
+              <g
+                role="button"
+                tabIndex={0}
+                aria-label={`Konsep utama: ${centerText}`}
+                onClick={() => setSelectedId('center')}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedId('center');
+                  }
+                }}
+                className="cursor-pointer focus:outline-none"
+              >
+                <rect
+                  x={layout.centerX - ROOT_HALF_W}
+                  y={layout.centerY - ROOT_HALF_H}
+                  width={ROOT_HALF_W * 2}
+                  height={ROOT_HALF_H * 2}
+                  rx="18"
+                  fill="#4A7C59"
+                  stroke={selectedId === 'center' ? '#1F2421' : '#3D684A'}
+                  strokeWidth={selectedId === 'center' ? 2.5 : 1.5}
+                />
+                <text
+                  x={layout.centerX}
+                  y={layout.centerY - 9}
+                  textAnchor="middle"
+                  fontSize="10.5"
+                  fontWeight="600"
+                  fontFamily="JetBrains Mono, monospace"
+                  fill="#E8F0EA"
+                >
+                  KONSEP UTAMA
+                </text>
+                <text
+                  x={layout.centerX}
+                  y={layout.centerY + 14}
+                  textAnchor="middle"
+                  fontSize="16"
+                  fontWeight="600"
+                  fontFamily="Fraunces, Georgia, serif"
+                  fill="#FFFFFF"
+                >
+                  {centerText.length > 26
+                    ? `${centerText.slice(0, 24).trim()}…`
+                    : centerText}
+                </text>
+              </g>
+            </svg>
           </div>
         </div>
+      </div>
+
+      {/* 1.0s Slide-Up Detail Drawer */}
+      {selectedBranch ? (
+        <motion.div
+          key={`drawer-${selectedBranch.id}-${selectedSub?.id ?? 'branch'}`}
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 1.0, ease: EASE_FLUID }}
+          data-testid="mindmap-detail-drawer"
+          className="bg-[#FAF9F5] border border-[var(--border-hairline)] rounded-2xl p-5 sm:p-6 space-y-3.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--accent-matcha)]">
+              <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>
+                Rincian Cabang · <MathText text={selectedBranch.relationLabel} />
+              </span>
+            </div>
+
+            {selectedBranch.totalSubNodeCount > 0 && (
+              <button
+                type="button"
+                onClick={() => toggleBranchCollapse(selectedBranch.id)}
+                className="btn-spatial inline-flex items-center gap-1 bg-white border border-[var(--border-hairline)] rounded-full px-3 py-1 text-xs font-medium text-[var(--text-primary)] cursor-pointer"
+              >
+                {selectedBranch.isCollapsed ? (
+                  <>
+                    <Plus className="w-3 h-3 text-[var(--accent-matcha)]" aria-hidden="true" />
+                    <span>Tampilkan Sub-Konsep ({selectedBranch.totalSubNodeCount})</span>
+                  </>
+                ) : (
+                  <>
+                    <Minus className="w-3 h-3 text-[var(--accent-matcha)]" aria-hidden="true" />
+                    <span>Sembunyikan Sub-Konsep</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+
+          <h4 className="font-serif text-xl font-medium text-[var(--text-primary)]">
+            <MathText text={selectedBranch.title} />
+          </h4>
+          <p className="text-[15px] leading-relaxed text-[var(--text-primary)]">
+            <MathText text={selectedBranch.summary} />
+          </p>
+
+          {selectedBranch.subNodes.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              {selectedBranch.subNodes.map((sub) => (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={() => setSelectedId(sub.id)}
+                  className={`text-left rounded-2xl border p-3.5 text-xs space-y-1 cursor-pointer transition-colors duration-1000 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                    selectedId === sub.id
+                      ? 'bg-[#E8F0EA] border-[#4A7C59]/45'
+                      : 'bg-white border-[var(--border-hairline)] hover:border-[#4A7C59]/30'
+                  }`}
+                >
+                  <p className="font-semibold text-[var(--text-primary)]">
+                    <MathText text={sub.label} />
+                  </p>
+                  <p className="text-[var(--text-secondary)] leading-relaxed">
+                    <MathText text={sub.detail} />
+                  </p>
+                </button>
+              ))}
+            </div>
+          )}
+        </motion.div>
+      ) : (
+        <motion.div
+          key="drawer-center"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 1.0, ease: EASE_FLUID }}
+          data-testid="mindmap-detail-drawer"
+          className="bg-[#FAF9F5] border border-[var(--border-hairline)] rounded-2xl p-5 sm:p-6 space-y-2.5"
+        >
+          <p className="text-xs font-semibold text-[var(--accent-matcha)]">
+            Konsep Utama
+          </p>
+          <h4 className="font-serif text-xl font-medium text-[var(--text-primary)]">
+            <MathText text={layout.centerLabel} />
+          </h4>
+          <p className="text-[15px] leading-relaxed text-[var(--text-secondary)]">
+            <MathText text={layout.centerSummary} />
+          </p>
+        </motion.div>
       )}
     </div>
   );

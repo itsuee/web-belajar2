@@ -4,6 +4,7 @@ import {
   extractAndParseJson,
   normalizeLensSolution,
   normalizeStudyPackage,
+  normalizeWorkedExamples,
 } from './studyNormalizer.ts';
 
 test('extractAndParseJson handles markdown fences, surrounding prose, and trailing commas', () => {
@@ -25,7 +26,7 @@ test('extractAndParseJson handles markdown fences, surrounding prose, and traili
   );
 });
 
-test('normalizeStudyPackage fills missing optional fields and prevents undefined array crashes', () => {
+test('normalizeStudyPackage fills missing optional fields and synthesizes examPrediction safely', () => {
   const normalized = normalizeStudyPackage(
     {
       title: 'Hukum Termodinamika',
@@ -48,7 +49,9 @@ test('normalizeStudyPackage fills missing optional fields and prevents undefined
   assert.ok(normalized.overview && normalized.overview.bigPicture.length > 0);
   assert.ok(normalized.studyNotes && normalized.studyNotes.length > 0);
   assert.ok(normalized.mindmap && normalized.mindmap.branches.length > 0);
-  assert.ok(normalized.concreteExamples && normalized.concreteExamples.length >= 0);
+  assert.ok(normalized.examPrediction && normalized.examPrediction.kisiKisi.length > 0);
+  assert.ok(normalized.examPrediction && normalized.examPrediction.commonTraps.length > 0);
+  assert.ok(normalized.examPrediction && normalized.examPrediction.predictedQuestions.length > 0);
   assert.ok(normalized.visualAnimation && normalized.visualAnimation.nodes.length >= 3);
   assert.ok(normalized.visualAnimation && normalized.visualAnimation.steps.length >= 2);
   assert.ok(normalized.visualAnalogy && normalized.visualAnalogy.callouts.length > 0);
@@ -58,6 +61,42 @@ test('normalizeStudyPackage fills missing optional fields and prevents undefined
   assert.deepEqual(normalized.quiz, []);
 
   assert.equal(normalizeStudyPackage({ title: 'Kosong', sections: [] }), null);
+});
+
+test('normalizeWorkedExamples cleans KaTeX formulas, steps, and tiers', () => {
+  const examples = normalizeWorkedExamples([
+    {
+      tier: 'Level Ujian',
+      title: 'Gaya Gesek pada Balok',
+      problem: 'Balok 5 kg ditarik gaya 30 N dengan gaya gesek 5 N. Hitung percepatan!',
+      givenAndAsked: {
+        given: ['$m = 5\\text{ kg}$', '$F = 30\\text{ N}$', '$f = 5\\text{ N}$'],
+        asked: 'Percepatan ($a$)',
+      },
+      formulaConcept: {
+        formulaLatex: '$$\\Sigma F = m \\cdot a$$',
+        symbolMeanings: '$m$ massa, $a$ percepatan',
+      },
+      steps: [
+        {
+          stepNumber: 1,
+          expression: '$$\\Sigma F = 30 - 5 = 25\\text{ N}$$',
+          why: 'Kurangi gaya dorong dengan gaya gesek yang berlawanan.',
+        },
+        {
+          stepNumber: 2,
+          expression: '$$a = \\frac{25}{5} = 5\\text{ m/s}^2$$',
+          why: 'Bagi resultan gaya dengan massa balok.',
+        },
+      ],
+      finalAnswer: '$a = 5\\text{ m/s}^2$',
+    },
+  ]);
+
+  assert.equal(examples.length, 1);
+  assert.equal(examples[0].tier, 'Level Ujian');
+  assert.equal(examples[0].steps.length, 2);
+  assert.ok(examples[0].steps[1].expression.includes('\\frac{25}{5}'));
 });
 
 test('normalizeLensSolution ensures safe step fields and rejects incomplete lens payloads', () => {

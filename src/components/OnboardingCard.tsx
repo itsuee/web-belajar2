@@ -1,8 +1,8 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
-import { BookOpen, ArrowRight } from 'lucide-react';
+import { BookOpen, Calendar, Heart, Sparkles } from 'lucide-react';
 import type { UserStudyProfile } from '../types/study';
-import { calculateDaysUntilExam } from '../utils/studyLogic';
+import { getDefaultAutostartProfile } from '../utils/studyLogic';
 
 interface OnboardingCardProps {
   initialProfile?: UserStudyProfile | null;
@@ -10,163 +10,138 @@ interface OnboardingCardProps {
   onCancel?: () => void;
 }
 
-const EASE_CALM = [0.22, 1, 0.36, 1] as const;
+const EASE_FLUID = [0.16, 1, 0.3, 1] as const;
 
 export function OnboardingCard({
   initialProfile,
   onSave,
   onCancel,
 }: OnboardingCardProps) {
-  const [name, setName] = useState(initialProfile?.name ?? '');
-  const [examDate, setExamDate] = useState(initialProfile?.examDate ?? '');
-  const [nameError, setNameError] = useState<string | null>(null);
-  const [dateError, setDateError] = useState<string | null>(null);
-
-  const nameInputRef = useRef<HTMLInputElement | null>(null);
-  const dateInputRef = useRef<HTMLInputElement | null>(null);
+  const defaultProfile = getDefaultAutostartProfile();
+  const [name, setName] = useState(initialProfile?.name ?? 'Ell');
+  const [examDate, setExamDate] = useState(
+    initialProfile?.examDate ?? defaultProfile.examDate
+  );
+  const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const trimmedName = name.trim();
-    const nextNameError = !trimmedName
-      ? 'Isi nama panggilanmu dulu supaya sapaannya pas.'
-      : null;
-    const nextDateError =
-      !examDate || calculateDaysUntilExam(examDate) === null
-        ? 'Pilih tanggal ujian terdekatmu supaya hitung mundurnya sesuai.'
-        : null;
-
-    setNameError(nextNameError);
-    setDateError(nextDateError);
-
-    if (nextNameError) {
-      nameInputRef.current?.focus();
+    const cleanName = name.trim();
+    if (!cleanName) {
+      setError('Boleh tulis nama panggilanmu sebentar ya?');
       return;
     }
-    if (nextDateError) {
-      dateInputRef.current?.focus();
+    if (!examDate) {
+      setError('Pilih perkiraan tanggal ujianmu dulu ya.');
       return;
     }
-
-    onSave({ name: trimmedName, examDate });
+    setError(null);
+    onSave({ name: cleanName, examDate });
   };
 
   return (
-    <div className="relative z-10 min-h-screen flex items-center justify-center px-4 py-12">
-      <motion.div
-        initial={{ opacity: 0, scale: 0.98, y: 12 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.98, y: 8 }}
-        transition={{ duration: 0.5, ease: EASE_CALM }}
-        className="w-full max-w-lg bg-[#FFFDFB] border border-[#E5D6D3] rounded-xl p-6 sm:p-10"
+    <div className="relative z-10 min-h-dvh flex items-center justify-center px-4 py-10">
+      <motion.section
+        aria-labelledby="onboarding-title"
+        initial={{ opacity: 0, y: 14, scale: 0.985 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 1.1, ease: EASE_FLUID }}
+        className="w-full max-w-lg spatial-card rounded-3xl p-7 sm:p-10"
       >
-        <div className="flex items-center gap-2.5 text-xs font-medium tracking-wide text-[#756769] mb-4">
-          <BookOpen className="w-4 h-4 text-[#B36274]" aria-hidden="true" />
-          <span>Lembar Belajar · Ruang Persiapan Ujian</span>
+        <div className="inline-flex items-center gap-2 rounded-full bg-[#E8F0EA] border border-[#4A7C59]/20 px-3.5 py-1.5 text-xs font-semibold text-[#3D684A] mb-5">
+          <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Lembar Belajar Pribadi</span>
         </div>
 
-        <h1 className="font-serif text-3xl sm:text-4xl font-medium text-[#2D2627] leading-tight text-balance">
-          Selamat datang di meja belajarmu yang tenang.
+        <h1
+          id="onboarding-title"
+          className="font-serif text-3xl sm:text-4xl font-medium text-[var(--text-primary)] leading-tight tracking-[-0.015em]"
+        >
+          Ruang tenang untuk memahami materi ujianmu.
         </h1>
 
-        <p className="mt-3 text-[15px] leading-relaxed text-[#756769]">
-          Tidak perlu terburu-buru. Tulis nama panggilanmu dan tanggal ujiannya
-          di sini, biar setiap sesi belajar terasa lebih tertata.
+        <p className="mt-3 text-[15.5px] leading-[1.68] text-[var(--text-secondary)]">
+          Sebelum kita mulai membaca dan merangkum pelan-pelan, kenalan sebentar yuk supaya lembar belajarmu terasa lebih personal.
         </p>
 
-        <div className="my-7 border-t border-[#F0E6E4]" />
-
-        <form onSubmit={handleSubmit} noValidate className="space-y-5">
+        <form onSubmit={handleSubmit} className="mt-7 space-y-5" noValidate>
           <div>
             <label
               htmlFor="study-name"
-              className="block text-sm font-medium text-[#2D2627] mb-2"
+              className="block text-sm font-medium text-[var(--text-primary)] mb-2"
             >
               Nama panggilanmu
             </label>
-            <input
-              ref={nameInputRef}
-              id="study-name"
-              type="text"
-              autoComplete="name"
-              value={name}
-              aria-invalid={Boolean(nameError)}
-              aria-describedby={nameError ? 'study-name-error' : undefined}
-              onChange={(e) => {
-                setName(e.target.value);
-                if (nameError) setNameError(null);
-              }}
-              placeholder="Misal: Ell"
-              className={`w-full bg-[#FAF5F4]/60 border rounded-lg px-4 py-3 text-[15px] text-[#2D2627] placeholder:text-[#756769]/65 focus:border-[#B36274] transition-colors duration-300 ${
-                nameError ? 'border-[#C97A7E]' : 'border-[#E5D6D3]'
-              }`}
-              autoFocus
-            />
-            {nameError && (
-              <p
-                id="study-name-error"
-                role="alert"
-                className="mt-1.5 text-xs font-medium text-[#9E5162]"
-              >
-                {nameError}
-              </p>
-            )}
+            <div className="relative">
+              <Sparkles
+                className="w-4 h-4 text-[var(--accent-matcha)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                id="study-name"
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Contoh: Ell"
+                className="w-full bg-[#FAF9F5] border border-[var(--border-hairline)] rounded-2xl pl-10 pr-4 min-h-[46px] py-2.5 text-base text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:border-[var(--border-focus)] transition-colors duration-1000 ease-[cubic-bezier(0.16,1,0.3,1)]"
+              />
+            </div>
           </div>
 
           <div>
             <label
-              htmlFor="study-exam-date"
-              className="block text-sm font-medium text-[#2D2627] mb-2"
+              htmlFor="exam-date"
+              className="block text-sm font-medium text-[var(--text-primary)] mb-2"
             >
               Tanggal ujian terdekat
             </label>
-            <input
-              ref={dateInputRef}
-              id="study-exam-date"
-              type="date"
-              value={examDate}
-              aria-invalid={Boolean(dateError)}
-              aria-describedby={dateError ? 'study-exam-date-error' : undefined}
-              onChange={(e) => {
-                setExamDate(e.target.value);
-                if (dateError) setDateError(null);
-              }}
-              className={`w-full bg-[#FAF5F4]/60 border rounded-lg px-4 py-3 text-[15px] text-[#2D2627] focus:border-[#B36274] transition-colors duration-300 tabular-nums ${
-                dateError ? 'border-[#C97A7E]' : 'border-[#E5D6D3]'
-              }`}
-            />
-            {dateError && (
-              <p
-                id="study-exam-date-error"
-                role="alert"
-                className="mt-1.5 text-xs font-medium text-[#9E5162]"
-              >
-                {dateError}
-              </p>
-            )}
+            <div className="relative">
+              <Calendar
+                className="w-4 h-4 text-[var(--accent-matcha)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                id="exam-date"
+                type="date"
+                value={examDate}
+                onChange={(e) => setExamDate(e.target.value)}
+                className="w-full bg-[#FAF9F5] border border-[var(--border-hairline)] rounded-2xl pl-10 pr-4 min-h-[46px] py-2.5 text-base text-[var(--text-primary)] focus:border-[var(--border-focus)] transition-colors duration-1000 ease-[cubic-bezier(0.16,1,0.3,1)]"
+              />
+            </div>
           </div>
 
-          <div className="pt-2 flex flex-col sm:flex-row sm:items-center gap-3">
+          {error && (
+            <p
+              role="alert"
+              className="text-sm text-[#9F4E34] bg-[#F5EAE6] border border-[#D47259]/35 rounded-2xl px-4 py-2.5"
+            >
+              {error}
+            </p>
+          )}
+
+          <div className="pt-2 flex flex-wrap items-center gap-3">
             <button
               type="submit"
-              className="btn-editorial w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#B36274] hover:bg-[#9E5162] text-[#FFFDFB] font-medium text-sm min-h-[44px] px-6 py-3 rounded-lg cursor-pointer whitespace-nowrap"
+              className="btn-spatial flex-1 inline-flex items-center justify-center gap-2 bg-[var(--accent-matcha)] hover:bg-[var(--accent-matcha-hover)] text-white font-medium text-base min-h-[48px] px-6 py-3 rounded-full cursor-pointer"
             >
-              <span>Mulai Belajar</span>
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              <Heart className="w-4 h-4 fill-current" aria-hidden="true" />
+              <span>
+                {initialProfile ? 'Simpan Perubahan' : 'Buka Ruang Belajarku'}
+              </span>
             </button>
 
             {onCancel && (
               <button
                 type="button"
                 onClick={onCancel}
-                className="btn-editorial w-full sm:w-auto inline-flex items-center justify-center text-sm font-medium text-[#756769] hover:text-[#2D2627] min-h-[44px] px-4 py-3 rounded-lg cursor-pointer whitespace-nowrap"
+                className="btn-spatial text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] bg-[#FAF9F5] border border-[var(--border-hairline)] min-h-[48px] px-5 py-3 rounded-full cursor-pointer"
               >
                 Batal
               </button>
             )}
           </div>
         </form>
-      </motion.div>
+      </motion.section>
     </div>
   );
 }

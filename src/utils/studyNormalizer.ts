@@ -1,5 +1,10 @@
 import type {
   ConcreteExampleItem,
+  ExamCommonTrapItem,
+  ExamKisiKisiItem,
+  ExamPredictedQuestion,
+  ExamPredictionData,
+  ExamPriorityTag,
   FlashcardItem,
   LensSolution,
   LensStep,
@@ -18,6 +23,9 @@ import type {
   VisualAnimationSpec,
   VisualAnimationStep,
   VisualSceneKind,
+  WorkedExampleItem,
+  WorkedExampleStep,
+  WorkedExampleTier,
 } from '../types/study.ts';
 import {
   repairCorruptedLatex,
@@ -80,7 +88,6 @@ function findOutermostJsonSlice(text: string): string | null {
     }
   }
 
-  // If truncated before closing brace, fall back to last matching close char if any
   const lastClose = text.lastIndexOf(closeChar);
   if (lastClose > start) {
     return text.slice(start, lastClose + 1);
@@ -102,8 +109,6 @@ export function extractAndParseJson<T>(
     throw new Error(`EMPTY_MODEL_RESPONSE: ${fallbackError}`);
   }
 
-  // Repair single-backslash LaTeX escapes BEFORE JSON.parse so "\frac" / "\rightarrow"
-  // aren't silently turned into form-feed (\u000c) / carriage-return (\u000d) control chars.
   const repairedFirst = repairJsonLatexEscapes(cleaned);
   try {
     return JSON.parse(repairedFirst) as T;
@@ -111,8 +116,10 @@ export function extractAndParseJson<T>(
     try {
       return JSON.parse(cleaned) as T;
     } catch {
-      // Try extracting outermost JSON object/array, repairing LaTeX escapes & trailing commas
-      const extracted = findOutermostJsonSlice(repairedFirst) ?? findOutermostJsonSlice(cleaned) ?? repairedFirst;
+      const extracted =
+        findOutermostJsonSlice(repairedFirst) ??
+        findOutermostJsonSlice(cleaned) ??
+        repairedFirst;
       const withoutTrailingCommas = repairJsonLatexEscapes(
         extracted.replace(/,\s*([}\]])/g, '$1')
       );
@@ -138,14 +145,7 @@ export function normalizeReferenceSources(
     const insight = asTrimmedString(obj.insight);
     if (!title || !insight) continue;
 
-    const sourceTypeRaw = asTrimmedString(obj.sourceType) || 'Buku';
-    const sourceType =
-      sourceTypeRaw === 'Buku' ||
-      sourceTypeRaw === 'Jurnal' ||
-      sourceTypeRaw === 'Majalah' ||
-      sourceTypeRaw === 'Referensi Lain'
-        ? sourceTypeRaw
-        : sourceTypeRaw;
+    const sourceType = asTrimmedString(obj.sourceType) || 'Buku';
 
     results.push({
       id: asTrimmedString(obj.id) || `ref-${results.length + 1}`,
@@ -300,6 +300,272 @@ export function normalizeQuizQuestions(
   return results;
 }
 
+export function normalizeWorkedExamples(rawList: unknown): WorkedExampleItem[] {
+  if (!Array.isArray(rawList)) return [];
+  const results: WorkedExampleItem[] = [];
+
+  for (let i = 0; i < rawList.length; i += 1) {
+    const rawItem = rawList[i];
+    if (!rawItem || typeof rawItem !== 'object') continue;
+    const obj = rawItem as Record<string, unknown>;
+
+    const problem = asTrimmedString(obj.problem);
+    const finalAnswer = asTrimmedString(obj.finalAnswer);
+    if (!problem || !finalAnswer) continue;
+
+    const rawTier = asTrimmedString(obj.tier);
+    const tier: WorkedExampleTier = rawTier.toLowerCase().includes('ujian')
+      ? 'Level Ujian'
+      : 'Level Dasar';
+
+    const givenObj =
+      obj.givenAndAsked && typeof obj.givenAndAsked === 'object'
+        ? (obj.givenAndAsked as Record<string, unknown>)
+        : {};
+    const given = Array.isArray(givenObj.given)
+      ? givenObj.given.map((g) => asTrimmedString(g)).filter(Boolean)
+      : [];
+    const asked =
+      asTrimmedString(givenObj.asked) ||
+      'Tentukan nilai atau hasil yang diminta pada soal.';
+
+    const formulaObj =
+      obj.formulaConcept && typeof obj.formulaConcept === 'object'
+        ? (obj.formulaConcept as Record<string, unknown>)
+        : {};
+    const formulaLatex = asTrimmedString(formulaObj.formulaLatex);
+    const symbolMeanings = asTrimmedString(formulaObj.symbolMeanings);
+
+    const rawSteps = Array.isArray(obj.steps) ? obj.steps : [];
+    const steps: WorkedExampleStep[] = [];
+    for (let j = 0; j < rawSteps.length; j += 1) {
+      const sItem = rawSteps[j];
+      if (!sItem || typeof sItem !== 'object') continue;
+      const sObj = sItem as Record<string, unknown>;
+      const expression = asTrimmedString(sObj.expression);
+      const why = asTrimmedString(sObj.why);
+      if (!expression && !why) continue;
+      steps.push({
+        stepNumber:
+          typeof sObj.stepNumber === 'number' && Number.isFinite(sObj.stepNumber)
+            ? Math.max(1, Math.round(sObj.stepNumber))
+            : steps.length + 1,
+        expression: expression || why,
+        why: why || 'Perhatikan perubahan operasi pada langkah ini.',
+      });
+    }
+
+    if (steps.length === 0) {
+      steps.push({
+        stepNumber: 1,
+        expression: finalAnswer,
+        why: 'Substitusikan data yang diketahui ke konsep inti lalu periksa satuannya.',
+      });
+    }
+
+    results.push({
+      id: asTrimmedString(obj.id) || `we-${results.length + 1}`,
+      tier,
+      title: asTrimmedString(obj.title) || `Contoh Hitungan #${results.length + 1}`,
+      problem,
+      givenAndAsked: {
+        given: given.length > 0 ? given : ['Data utama sesuai pernyataan pada soal.'],
+        asked,
+      },
+      formulaConcept: {
+        formulaLatex: formulaLatex || '$$\\text{Gunakan hubungan konsep inti}$$',
+        symbolMeanings:
+          symbolMeanings ||
+          'Cocokkan setiap variabel atau besaran dengan satuan yang konsisten.',
+      },
+      steps,
+      finalAnswer,
+    });
+
+    if (results.length >= 4) break;
+  }
+
+  return results;
+}
+
+function normalizePriorityTag(raw: unknown): ExamPriorityTag {
+  const text = asTrimmedString(raw).toLowerCase();
+  if (text.includes('jebakan')) return 'Sering Jadi Jebakan';
+  if (text.includes('kunci')) return 'Konsep Kunci';
+  return 'Wajib Keluar';
+}
+
+export function normalizeExamPrediction(
+  rawPrediction: unknown,
+  fallback: {
+    title: string;
+    sections: LessonSection[];
+    examKeyPoints: string[];
+    workedExamples: WorkedExampleItem[];
+  }
+): ExamPredictionData {
+  const obj =
+    rawPrediction && typeof rawPrediction === 'object'
+      ? (rawPrediction as Record<string, unknown>)
+      : {};
+
+  const kisiKisi: ExamKisiKisiItem[] = [];
+  if (Array.isArray(obj.kisiKisi)) {
+    for (let i = 0; i < obj.kisiKisi.length; i += 1) {
+      const item = obj.kisiKisi[i];
+      if (!item || typeof item !== 'object') continue;
+      const kObj = item as Record<string, unknown>;
+      const subTopic = asTrimmedString(kObj.subTopic);
+      const reason = asTrimmedString(kObj.reason);
+      if (!subTopic) continue;
+      kisiKisi.push({
+        id: asTrimmedString(kObj.id) || `kisi-${kisiKisi.length + 1}`,
+        subTopic,
+        priority: normalizePriorityTag(kObj.priority),
+        reason:
+          reason ||
+          `Sering muncul sebagai materi inti pada ujian bab ${fallback.title}.`,
+      });
+      if (kisiKisi.length >= 6) break;
+    }
+  }
+
+  const finalKisi: ExamKisiKisiItem[] =
+    kisiKisi.length > 0
+      ? kisiKisi
+      : fallback.sections.slice(0, 4).map((sec, idx) => ({
+          id: `kisi-${idx + 1}`,
+          subTopic: sec.heading.replace(/^\d+\.\s*/, ''),
+          priority:
+            idx === 0
+              ? 'Wajib Keluar'
+              : idx === 1
+              ? 'Sering Jadi Jebakan'
+              : 'Konsep Kunci',
+          reason:
+            sec.keyTakeaway ||
+            fallback.examKeyPoints[idx] ||
+            sec.paragraphs[0] ||
+            `Konsep pokok pada ${fallback.title}.`,
+        }));
+
+  const commonTraps: ExamCommonTrapItem[] = [];
+  if (Array.isArray(obj.commonTraps)) {
+    for (let i = 0; i < obj.commonTraps.length; i += 1) {
+      const item = obj.commonTraps[i];
+      if (!item || typeof item !== 'object') continue;
+      const tObj = item as Record<string, unknown>;
+      const trapTitle = asTrimmedString(tObj.trapTitle);
+      const twistPattern = asTrimmedString(tObj.twistPattern);
+      const howToAvoid = asTrimmedString(tObj.howToAvoid);
+      if (!trapTitle && !twistPattern) continue;
+      commonTraps.push({
+        id: asTrimmedString(tObj.id) || `trap-${commonTraps.length + 1}`,
+        trapTitle: trapTitle || `Jebakan Umum #${commonTraps.length + 1}`,
+        twistPattern:
+          twistPattern ||
+          'Soal sering membalik kondisi atau mengubah satuan di tengah kalimat.',
+        howToAvoid:
+          howToAvoid ||
+          'Baca ulang apa yang ditanyakan di akhir soal sebelum memilih rumus atau opsi jawaban.',
+      });
+      if (commonTraps.length >= 4) break;
+    }
+  }
+
+  const finalTraps: ExamCommonTrapItem[] =
+    commonTraps.length > 0
+      ? commonTraps
+      : (fallback.examKeyPoints.length > 0
+          ? fallback.examKeyPoints.slice(0, 3).map((pt, idx) => ({
+              id: `trap-${idx + 1}`,
+              trapTitle: `Poin Rawan Keliru #${idx + 1}`,
+              twistPattern: pt,
+              howToAvoid:
+                'Pahami logika sebab-akibatnya alih-alih sekadar menghafal definisi singkat.',
+            }))
+          : fallback.sections.slice(0, 3).map((sec, idx) => ({
+              id: `trap-${idx + 1}`,
+              trapTitle: `Kesalahpahaman Umum: ${sec.heading.replace(/^\d+\.\s*/, '')}`,
+              twistPattern:
+                sec.keyTakeaway ||
+                sec.paragraphs[0] ||
+                'Definisi dan penerapan sering tertukar saat soal diubah sudut pandangnya.',
+              howToAvoid:
+                'Baca ulang kalimat tanya secara utuh dan cocokkan dengan contoh nyatanya.',
+            })));
+
+  const predictedQuestions: ExamPredictedQuestion[] = [];
+  if (Array.isArray(obj.predictedQuestions)) {
+    for (let i = 0; i < obj.predictedQuestions.length; i += 1) {
+      const item = obj.predictedQuestions[i];
+      if (!item || typeof item !== 'object') continue;
+      const qObj = item as Record<string, unknown>;
+      const question = asTrimmedString(qObj.question);
+      const finalAnswer = asTrimmedString(qObj.finalAnswer);
+      if (!question || !finalAnswer) continue;
+      const rawKind = asTrimmedString(qObj.kind).toLowerCase();
+      const rawDiff = asTrimmedString(qObj.difficulty).toLowerCase();
+      const rawSteps = Array.isArray(qObj.steps)
+        ? qObj.steps.map((s) => asTrimmedString(s)).filter(Boolean)
+        : [];
+      predictedQuestions.push({
+        id: asTrimmedString(qObj.id) || `pred-${predictedQuestions.length + 1}`,
+        kind: rawKind.includes('hitung') ? 'Hitungan' : 'Konsep',
+        difficulty: rawDiff.includes('dasar') ? 'Level Dasar' : 'Level Ujian',
+        question,
+        steps:
+          rawSteps.length > 0
+            ? rawSteps
+            : [finalAnswer],
+        finalAnswer,
+        coreTip:
+          asTrimmedString(qObj.coreTip) ||
+          'Perhatikan kata kunci pada pertanyaan untuk menentukan konsep utama.',
+      });
+      if (predictedQuestions.length >= 8) break;
+    }
+  }
+
+  const finalPredicted: ExamPredictedQuestion[] =
+    predictedQuestions.length > 0
+      ? predictedQuestions
+      : [
+          ...fallback.workedExamples.map((we, idx) => ({
+            id: `pred-we-${idx + 1}`,
+            kind: 'Hitungan' as const,
+            difficulty: we.tier,
+            question: we.problem,
+            steps: we.steps.map((s) => `${s.expression} — ${s.why}`),
+            finalAnswer: we.finalAnswer,
+            coreTip: we.formulaConcept.symbolMeanings,
+          })),
+          ...fallback.sections.slice(0, 3).map((sec, idx) => ({
+            id: `pred-sec-${idx + 1}`,
+            kind: 'Konsep' as const,
+            difficulty: idx === 0 ? ('Level Dasar' as const) : ('Level Ujian' as const),
+            question: `Jelaskan inti dan alasan terjadinya fenomena pada bagian "${sec.heading.replace(
+              /^\d+\.\s*/,
+              ''
+            )}"!`,
+            steps: [
+              sec.paragraphs[0] || sec.heading,
+              sec.analogy || sec.keyTakeaway || 'Hubungkan sebab dengan akibatnya.',
+            ],
+            finalAnswer: sec.keyTakeaway || sec.paragraphs[0] || sec.heading,
+            coreTip:
+              fallback.examKeyPoints[idx] ||
+              'Mulai jawaban dengan definisi singkat lalu beri 1 contoh nyata.',
+          })),
+        ].slice(0, 6);
+
+  return {
+    kisiKisi: finalKisi,
+    commonTraps: finalTraps,
+    predictedQuestions: finalPredicted,
+  };
+}
+
 export function normalizeStudyOverview(
   rawOverview: unknown,
   fallback: {
@@ -374,7 +640,6 @@ export function normalizeStudyNotes(
     return results.slice(0, 6);
   }
 
-  // Synthesize crisp structured notes from sections & examKeyPoints when omitted
   return fallback.sections.slice(0, 4).map((sec, idx) => ({
     id: `note-${idx + 1}`,
     label: sec.heading.replace(/^\d+\.\s*/, ''),
@@ -789,6 +1054,15 @@ export function normalizeStudyPackage(
     examKeyPoints,
   });
 
+  const workedExamples = normalizeWorkedExamples(obj.workedExamples);
+
+  const examPrediction = normalizeExamPrediction(obj.examPrediction, {
+    title,
+    sections,
+    examKeyPoints,
+    workedExamples,
+  });
+
   const mindmap = normalizeMindmap(obj.mindmap, {
     title,
     introWarm,
@@ -820,6 +1094,8 @@ export function normalizeStudyPackage(
     introWarm,
     overview,
     studyNotes,
+    workedExamples,
+    examPrediction,
     mindmap,
     references: normalizeReferenceSources(obj.references),
     concreteExamples,

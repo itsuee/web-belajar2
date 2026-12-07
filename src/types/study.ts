@@ -24,6 +24,66 @@ export interface StudyNoteItem {
   highlight?: string;
 }
 
+export type WorkedExampleTier = 'Level Dasar' | 'Level Ujian';
+
+export interface WorkedExampleStep {
+  stepNumber: number;
+  expression: string;
+  why: string;
+}
+
+export interface WorkedExampleItem {
+  id: string;
+  tier: WorkedExampleTier;
+  title: string;
+  problem: string;
+  givenAndAsked: {
+    given: string[];
+    asked: string;
+  };
+  formulaConcept: {
+    formulaLatex: string;
+    symbolMeanings: string;
+  };
+  steps: WorkedExampleStep[];
+  finalAnswer: string;
+}
+
+export type ExamPriorityTag =
+  | 'Wajib Keluar'
+  | 'Sering Jadi Jebakan'
+  | 'Konsep Kunci';
+
+export interface ExamKisiKisiItem {
+  id: string;
+  subTopic: string;
+  priority: ExamPriorityTag;
+  reason: string;
+}
+
+export interface ExamCommonTrapItem {
+  id: string;
+  trapTitle: string;
+  twistPattern: string;
+  howToAvoid: string;
+}
+
+export interface ExamPredictedQuestion {
+  id: string;
+  kind: 'Hitungan' | 'Konsep';
+  difficulty: WorkedExampleTier;
+  question: string;
+  steps: string[];
+  finalAnswer: string;
+  coreTip: string;
+}
+
+export interface ExamPredictionData {
+  kisiKisi: ExamKisiKisiItem[];
+  commonTraps: ExamCommonTrapItem[];
+  predictedQuestions: ExamPredictedQuestion[];
+}
+
 export interface MindmapSubNode {
   id: string;
   label: string;
@@ -132,6 +192,8 @@ export interface StudyPackage {
   introWarm: string;
   overview?: StudyOverview;
   studyNotes?: StudyNoteItem[];
+  workedExamples?: WorkedExampleItem[];
+  examPrediction?: ExamPredictionData;
   mindmap?: MindmapData;
   references?: StudyReferenceSource[];
   concreteExamples?: ConcreteExampleItem[];
@@ -157,6 +219,22 @@ export type StudyMood = 'semangat' | 'agak_capek' | 'pelan_aja';
 
 export type StudyBuddyMode = 'focus' | 'rest' | 'celebrate';
 
+export type StudyTab = 'materi' | 'mindmap' | 'prediksi' | 'latihan';
+
+export interface StudyCheckpointItem {
+  id: string;
+  topic: string;
+  title: string;
+  subjectContext?: string;
+  focus?: string;
+  activeTab: StudyTab;
+  checkpointLabel: string;
+  progressPercent: number;
+  updatedAt: number;
+  isSample?: boolean;
+  sampleKey?: 'sel' | 'newton';
+}
+
 export interface RecentStudyTopic {
   id: string;
   topic: string;
@@ -166,8 +244,6 @@ export interface RecentStudyTopic {
   updatedAt: number;
   isSample?: boolean;
 }
-
-export type StudyTab = 'materi' | 'mindmap' | 'flashcards' | 'quiz' | 'chat';
 
 export type AttachmentKind = 'txt' | 'pdf' | 'pptx' | 'docx' | 'xlsx' | 'csv';
 

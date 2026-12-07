@@ -13,6 +13,7 @@ import {
   handleStudyLens,
   handleStudyLensClarify,
   handleStudySimplify,
+  handleStudyWorkedExample,
   handleStudyYouTube,
 } from './src/server/studyApiHandlers.ts';
 
@@ -31,6 +32,7 @@ async function startServer() {
   app.post('/api/study/regenerate-quiz', (req, res) => void handleRegenerateQuiz(req, res));
   app.post('/api/study/analogy', (req, res) => void handleStudyAnalogy(req, res));
   app.post('/api/study/simplify', (req, res) => void handleStudySimplify(req, res));
+  app.post('/api/study/worked-example', (req, res) => void handleStudyWorkedExample(req, res));
   app.post('/api/study/evaluate-short', (req, res) => void handleStudyEvaluateShort(req, res));
   app.post('/api/study/lens', (req, res) => void handleStudyLens(req, res));
   app.post('/api/study/lens-clarify', (req, res) => void handleStudyLensClarify(req, res));

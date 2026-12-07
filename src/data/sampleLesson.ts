@@ -370,6 +370,173 @@ export const SAMPLE_STUDY_PACKAGE: StudyPackage = {
         'Sel tumbuhan khas dengan dinding sel, kloroplas, & vakuola sentral besar; sel hewan khas dengan lisosom & sentriol.',
     },
   ],
+  workedExamples: [
+    {
+      id: 'we-bio-1',
+      tier: 'Level Dasar',
+      title: 'Mengapa Sel Kecil Lebih Efisien? (Rasio Luas Permukaan vs Volume)',
+      problem:
+        'Bandingkan efisiensi pertukaran zat antara sel kubus kecil bersisi $s_1 = 2\\ \\mu\\text{m}$ dan sel kubus besar bersisi $s_2 = 6\\ \\mu\\text{m}$ melalui rasio luas permukaan terhadap volume ($\\text{LP}/V$)!',
+      givenAndAsked: {
+        given: [
+          'Bentuk model sel: kubus',
+          'Panjang sisi sel kecil: $s_1 = 2\\ \\mu\\text{m}$',
+          'Panjang sisi sel besar: $s_2 = 6\\ \\mu\\text{m}$',
+        ],
+        asked:
+          'Berapa nilai rasio luas permukaan per volume ($\\text{LP}/V$) masing-masing sel dan mana yang lebih cepat menukar nutrisi?',
+      },
+      formulaConcept: {
+        formulaLatex:
+          '$$\\text{LP} = 6s^2 \\qquad V = s^3 \\qquad \\frac{\\text{LP}}{V} = \\frac{6}{s}$$',
+        symbolMeanings:
+          '$s$ = panjang sisi sel, $\\text{LP}$ = luas seluruh membran luar tempat keluar-masuk zat, $V$ = volume sitoplasma yang harus diberi makan.',
+      },
+      steps: [
+        {
+          stepNumber: 1,
+          expression: '$$\\frac{\\text{LP}_1}{V_1} = \\frac{6(2)^2}{2^3} = \\frac{24}{8} = 3\\ \\mu\\text{m}^{-1}$$',
+          why: 'Kita hitung luas membran dibanding volume sel kecil. Setiap $1\\ \\mu\\text{m}^3$ isi sel kecil dilayani oleh $3\\ \\mu\\text{m}^2$ pintu membran.',
+        },
+        {
+          stepNumber: 2,
+          expression: '$$\\frac{\\text{LP}_2}{V_2} = \\frac{6(6)^2}{6^3} = \\frac{216}{216} = 1\\ \\mu\\text{m}^{-1}$$',
+          why: 'Ketika sisi sel membesar 3 kali lipat, volume tumbuh jauh lebih cepat ($6^3 = 216$) daripada luas membrannya ($6 \\times 36 = 216$).',
+        },
+      ],
+      finalAnswer:
+        'Sel kecil memiliki rasio $\\frac{\\text{LP}}{V} = 3\\ \\mu\\text{m}^{-1}$ (3 kali lebih efisien menukar nutrisi & oksigen dibanding sel besar $1\\ \\mu\\text{m}^{-1}$).',
+    },
+  ],
+  examPrediction: {
+    kisiKisi: [
+      {
+        id: 'kisi-bio-1',
+        subTopic: 'Alur Ekspor Protein Sistem Endomembran',
+        priority: 'Wajib Keluar',
+        reason:
+          'Hampir selalu keluar dalam bentuk soal urutan organel dari penyalinan mRNA di nukleus hingga eksositosis lewat Badan Golgi.',
+      },
+      {
+        id: 'kisi-bio-2',
+        subTopic: 'Osmosis Sel Hewan vs Sel Tumbuhan (Lisis & Turgor)',
+        priority: 'Sering Jadi Jebakan',
+        reason:
+          'Banyak siswa tertukar akibat larutan hipotonik dan hipertonik antara sel darah merah (tanpa dinding sel) dan sel tumbuhan.',
+      },
+      {
+        id: 'kisi-bio-3',
+        subTopic: 'Perbedaan Mutlak Prokariotik vs Eukariotik & Teori Endosimbiosis',
+        priority: 'Konsep Kunci',
+        reason:
+          'Sering menguji jebakan bahwa bakteri tetap punya ribosom dan DNA meski tidak punya nukleus bermembran.',
+      },
+      {
+        id: 'kisi-bio-4',
+        subTopic: 'Transpor Pasif vs Pompa Aktif (ATP) & Peran Kolesterol Membran',
+        priority: 'Wajib Keluar',
+        reason:
+          'Menguji kemampuan membedakan arah gradien konsentrasi dan alasan kenapa kolesterol menjaga fluiditas di suhu ekstrem.',
+      },
+    ],
+    commonTraps: [
+      {
+        id: 'trap-bio-1',
+        trapTitle: 'Mengira sel prokariotik tidak punya DNA atau ribosom',
+        twistPattern:
+          'Soal berbunyi "Prokariotik tidak punya inti sel, maka ia tidak memiliki materi genetik/ribosom".',
+        howToAvoid:
+          'Ingat 4 modal wajib semua sel: membran plasma, sitosol, DNA (di nukleoid), dan ribosom. Yang tidak ada hanya MEMBRAN intinya.',
+      },
+      {
+        id: 'trap-bio-2',
+        trapTitle: 'Tertukar arah air saat osmosis di larutan hipotonik vs hipertonik',
+        twistPattern:
+          'Soal menanyakan arah gerakan molekul ZAT TERLARUT atau AIR—keduanya berlawanan fokus.',
+        howToAvoid:
+          'Air selalu tertarik menuju bagian yang lebih PEKAT (lebih banyak garam/gula), ibarat air selalu mengejar sirup yang lebih kental.',
+      },
+      {
+        id: 'trap-bio-3',
+        trapTitle: 'Menukar fungsi RE Kasar dan RE Halus',
+        twistPattern:
+          'Soal menanyakan organel sel hati yang mendetoksifikasi obat, lalu memberi opsi RE Kasar sebagai pengecoh.',
+        howToAvoid:
+          'RE Kasar punya bintik ribosom untuk PROTEIN; RE Halus licin untuk LEMAK & DETOKS racun.',
+      },
+    ],
+    predictedQuestions: [
+      {
+        id: 'pred-bio-1',
+        kind: 'Konsep',
+        difficulty: 'Level Ujian',
+        question:
+          'Jika sebuah sel diberi zat penghambat kerja Badan Golgi secara total, dampak apa yang pertama kali terjadi pada hormon protein yang baru dirakit di RE Kasar?',
+        steps: [
+          'Protein tetap bisa disintesis oleh ribosom dan dilipat di dalam RE Kasar karena proses hulu belum terhenti.',
+          'Saat tiba di Badan Golgi, protein gagal disortir, tidak ditempeli penanda glikoprotein (kode pos), dan tidak dikemas menjadi vesikel sekresi.',
+          'Akibatnya protein menumpuk di sekitar RE/Golgi dan gagal disekresikan keluar sel.',
+        ],
+        finalAnswer:
+          'Protein tetap dibuat di RE Kasar, tetapi gagal dimodifikasi, disortir, dan dikirim keluar sel lewat vesikel sekresi.',
+        coreTip: 'Ingat peran Badan Golgi sebagai kantor sortir & label alamat sebelum pengiriman.',
+      },
+      {
+        id: 'pred-bio-2',
+        kind: 'Konsep',
+        difficulty: 'Level Dasar',
+        question:
+          'Mengapa sel akar tumbuhan tetap kokoh dan tidak pecah saat menyerap banyak air tanah yang encer (hipotonik)?',
+        steps: [
+          'Air masuk lewat osmosis menuju vakuola sentral yang lebih pekat.',
+          'Vakuola membesar menekan membran plasma ke arah dinding sel selulosa yang kaku.',
+          'Dinding sel memberi gaya lawan (tekanan dinding) sehingga tercapai kondisi turgid tanpa lisis.',
+        ],
+        finalAnswer: 'Dinding sel selulosa menahan pengembangan vakuola sehingga sel berada dalam kondisi turgid.',
+        coreTip: 'Hewan = lisis (pecah), Tumbuhan = turgid (kencang segar).',
+      },
+      {
+        id: 'pred-bio-3',
+        kind: 'Hitungan',
+        difficulty: 'Level Ujian',
+        question:
+          'Sebuah sel berbentuk kubus membelah dari sisi $s = 4\\ \\mu\\text{m}$ menjadi sel anak bersisi $s = 2\\ \\mu\\text{m}$. Berapa kali lipat kenaikan rasio $\\text{LP}/V$-nya?',
+        steps: [
+          'Untuk kubus, $\\frac{\\text{LP}}{V} = \\frac{6s^2}{s^3} = \\frac{6}{s}$.',
+          'Saat $s = 4\\ \\mu\\text{m}$: rasio $= \\frac{6}{4} = 1,5\\ \\mu\\text{m}^{-1}$. Saat $s = 2\\ \\mu\\text{m}$: rasio $= \\frac{6}{2} = 3\\ \\mu\\text{m}^{-1}$.',
+        ],
+        finalAnswer: 'Rasio $\\text{LP}/V$ naik 2 kali lipat (dari $1,5\\ \\mu\\text{m}^{-1}$ menjadi $3\\ \\mu\\text{m}^{-1}$).',
+        coreTip: 'Semakin kecil ukuran sel, semakin besar rasio permukaan terhadap volumenya.',
+      },
+      {
+        id: 'pred-bio-4',
+        kind: 'Konsep',
+        difficulty: 'Level Ujian',
+        question:
+          'Sebutkan 3 bukti yang menjelaskan mengapa mitokondria dan kloroplas diyakini berasal dari bakteri purba!',
+        steps: [
+          'Keduanya memiliki membran ganda (lapis luar dari sel inang, lapis dalam dari membran bakteri purba).',
+          'Keduanya menyimpan DNA melingkar sendiri dan ribosom tipe 70S mirip prokariotik.',
+          'Keduanya mampu menggandakan diri secara mandiri di dalam sitoplasma.',
+        ],
+        finalAnswer: 'Membran ganda, DNA sirkular mandiri, serta ribosom 70S mirip bakteri.',
+        coreTip: 'Kata kunci ujian: Teori Endosimbiosis (Lynn Margulis).',
+      },
+      {
+        id: 'pred-bio-5',
+        kind: 'Konsep',
+        difficulty: 'Level Dasar',
+        question:
+          'Ion kalium ($K^+$) dipompa masuk ke dalam sel saraf meski kadar $K^+$ di dalam sel sudah jauh lebih tinggi. Jenis transpor apa ini dan apakah perlu ATP?',
+        steps: [
+          'Bergerak dari konsentrasi rendah ke konsentrasi tinggi artinya melawan gradien konsentrasi.',
+          'Setiap perpindahan yang melawan gradien dikategorikan sebagai transpor aktif dan wajib menggunakan ATP.',
+        ],
+        finalAnswer: 'Transpor aktif melalui pompa ion $Na^+/K^+$ dan WAJIB memakai ATP.',
+        coreTip: 'Melawan arus = kerja keras = butuh energi ATP.',
+      },
+    ],
+  },
   examKeyPoints: [
     'Pembeda mutlak prokariotik vs eukariotik ada pada membran inti (nukleus) dan organel bermembran; keduanya tetap punya DNA, ribosom, sitoplasma, dan membran plasma.',
     'Jalur sintesis hingga sekresi protein: Nukleus → Ribosom di RE Kasar → Vesikel → Badan Golgi → Membran Plasma (eksositosis).',
@@ -805,3 +972,615 @@ export const SAMPLE_STUDY_PACKAGE: StudyPackage = {
     },
   ],
 };
+
+export const SAMPLE_STEM_PHYSICS_PACKAGE: StudyPackage = {
+  topic: 'Fisika Dasar: Hukum Newton & Gaya Gesek',
+  focus: 'Pemahaman intuitif, diagram gaya bebas, & langkah hitungan ujian',
+  title: 'Hukum Newton & Gaya Gesek: Dari Logika Gerak ke Hitungan Tepat',
+  subjectContext:
+    'Fisika Mekanika · Rujukan Halliday-Resnick, Giancoli, & Jurnal Pendidikan Fisika',
+  introWarm:
+    'Kalau dengar Hukum Newton dan gaya gesek, nggak perlu langsung terbayang rumus yang menumpuk ya. Kuncinya cuma satu: membayangkan ke arah mana benda ingin bergerak dan siapa saja yang mendorong atau menahannya.',
+  overview: {
+    bigPicture:
+      'Bab ini menjelaskan hubungan antara gaya yang bekerja pada sebuah benda dan perubahan geraknya: kapan benda tetap diam atau melaju konstan ($\\Sigma F = 0$), kapan benda mengalami percepatan ($\\Sigma F = m \\cdot a$), serta bagaimana gaya gesek statis dan kinetis bekerja menahan permukaan yang saling bersentuhan.',
+    learningGoals: [
+      'Menggambar diagram benda bebas (Free Body Diagram) untuk mengurai gaya berat, gaya normal, gaya tarik, dan gaya gesek.',
+      'Membedakan batas gaya gesek statis maksimum ($f_{s,\\text{maks}} = \\mu_s N$) dengan gaya gesek kinetis ($f_k = \\mu_k N$).',
+      'Menyelesaikan soal bidang datar maupun bidang miring tanpa salah memasukkan $\\sin\\theta$ dan $\\cos\\theta$.',
+    ],
+    prerequisiteHint:
+      'Ingat bahwa gaya normal ($N$) selalu tegak lurus permukaan kontak, sedangkan gaya berat ($w = m g$) selalu mengarah tegak lurus ke pusat bumi.',
+  },
+  studyNotes: [
+    {
+      id: 'phys-note-1',
+      label: 'Tiga Hukum Newton dalam Satu Napas',
+      content:
+        'Hukum I Newton ($\\Sigma F = 0$) berlaku saat benda diam atau bergerak lurus beraturan (GLB). Hukum II ($\\Sigma F = m a$) berlaku saat ada percepatan. Hukum III ($F_{\\text{aksi}} = -F_{\\text{reaksi}}$) selalu bekerja pada DUA benda berbeda.',
+      highlight: 'Jika kecepatan konstan, berarti percepatan a = 0 dan total gaya ΣF pasti nol!',
+    },
+    {
+      id: 'phys-note-2',
+      label: 'Rahasia Gaya Gesek Statis vs Kinetis',
+      content:
+        'Selama benda masih DIAM, besar gaya gesek statis ($f_s$) sama persis dengan gaya dorongnya (maksimal sebesar $\\mu_s N$). Begitu benda mulai meluncur, pakailah gaya gesek kinetis ($f_k = \\mu_k N$) yang nilainya konstan.',
+      highlight: 'Selalu cek dulu: apakah gaya dorong F sanggup mengalahkan f_s maks sebelum menghitung percepatan a!',
+    },
+    {
+      id: 'phys-note-3',
+      label: 'Aturan Emas Bidang Miring',
+      content:
+        'Pada bidang miring bersudut $\\theta$, uraikan gaya berat $w = mg$ menjadi dua komponen: $mg\\sin\\theta$ yang meluncurkan benda sejajar bidang miring, dan $mg\\cos\\theta$ yang menekan bidang sehingga dilawan oleh gaya normal $N$.',
+      highlight: 'Cara cepat ingat: "SIn" = SImpan meluncur sejajar miring (w sin θ); "COs" = menekan ke permukaan bidang.',
+    },
+  ],
+  mindmap: {
+    centerLabel: 'Hukum Newton & Gesekan',
+    centerSummary:
+      'Semua gerak benda dijelaskan oleh resultan gaya yang bekerja, massa kelembaman benda, dan interaksi gesekan pada permukaan kontak.',
+    branches: [
+      {
+        id: 'phys-b1',
+        title: 'Hukum I (Inersia)',
+        relationLabel: 'kelembaman',
+        summary: 'Benda mempertahankan keadaan diam atau GLB selama resultan gaya $\\Sigma F = 0$.',
+        subNodes: [
+          {
+            id: 'phys-s1-1',
+            label: 'Diam & GLB',
+            detail: 'Kecepatan konstan berarti $a = 0$ meskipun ada banyak gaya yang bekerja saling meniadakan.',
+          },
+          {
+            id: 'phys-s1-2',
+            label: 'Massa = Inersia',
+            detail: 'Makin besar massa benda, makin sulit ia diubah keadaan geraknya.',
+          },
+        ],
+      },
+      {
+        id: 'phys-b2',
+        title: 'Hukum II (Percepatan)',
+        relationLabel: 'dinamika gerak',
+        summary: 'Resultan gaya tidak nol memicu percepatan sebanding gaya dan berbanding terbalik massa.',
+        subNodes: [
+          {
+            id: 'phys-s2-1',
+            label: 'Rumus ΣF = m·a',
+            detail: 'Arah percepatan $a$ selalu searah dengan resultan gaya total $\\Sigma F$.',
+          },
+          {
+            id: 'phys-s2-2',
+            label: 'Urai Sumbu X & Y',
+            detail: 'Pisahkan gaya yang sejajar arah gerak dari gaya yang tegak lurus lintasan.',
+          },
+        ],
+      },
+      {
+        id: 'phys-b3',
+        title: 'Hukum III (Aksi-Reaksi)',
+        relationLabel: 'pasangan gaya',
+        summary: 'Setiap gaya interaksi muncul berpasangan, sama besar, berlawanan arah, pada dua benda berbeda.',
+        subNodes: [
+          {
+            id: 'phys-s3-1',
+            label: 'Dua Benda Terpisah',
+            detail: 'Aksi-reaksi tidak pernah saling meniadakan pada satu benda karena bekerja pada objek berbeda.',
+          },
+          {
+            id: 'phys-s3-2',
+            label: 'Contoh Dorong Dinding',
+            detail: 'Tangan mendorong dinding ke kanan, dinding mendorong tangan ke kiri sama besar.',
+          },
+        ],
+      },
+      {
+        id: 'phys-b4',
+        title: 'Gaya Gesek Permukaan',
+        relationLabel: 'hambatan kontak',
+        summary: 'Muncul sejajar permukaan bidang berlawanan arah kecenderungan gerak relatif.',
+        subNodes: [
+          {
+            id: 'phys-s4-1',
+            label: 'Gesek Statis (f_s)',
+            detail: 'Menahan benda tetap diam hingga batas maksimum $f_{s,\\text{maks}} = \\mu_s N$.',
+          },
+          {
+            id: 'phys-s4-2',
+            label: 'Gesek Kinetis (f_k)',
+            detail: 'Bekerja konstan saat benda sudah meluncur dengan nilai $f_k = \\mu_k N < f_{s,\\text{maks}}$.',
+          },
+        ],
+      },
+    ],
+  },
+  references: [
+    {
+      id: 'phys-ref-1',
+      sourceType: 'Buku',
+      title: 'Fundamentals of Physics (Bab 5 & 6: Force and Motion)',
+      authorOrPublisher: 'Halliday, Resnick, & Walker · Wiley',
+      insight:
+        'Menekankan pentingnya menggambar diagram benda bebas (Free Body Diagram) sebelum menulis persamaan $\\Sigma F = m a$ agar tanda gaya tidak tertukar.',
+    },
+    {
+      id: 'phys-ref-2',
+      sourceType: 'Jurnal',
+      title: 'Overcoming Student Misconceptions in Static Friction and Normal Force',
+      authorOrPublisher: 'American Journal of Physics / Jurnal Pendidikan Fisika',
+      insight:
+        'Menemukan bahwa kesalahan paling umum adalah langsung memasukkan nilai $f_{s,\\text{maks}} = \\mu_s N$ padahal benda masih diam dengan gaya dorong lebih kecil.',
+    },
+    {
+      id: 'phys-ref-3',
+      sourceType: 'Majalah',
+      title: 'The Invisible Grip: How Friction Keeps Trains, Shoes, and Tires Moving',
+      authorOrPublisher: 'Scientific American · Mekanika Sehari-hari',
+      insight:
+        'Menjelaskan mengapa gesekan statis justru membantu kita melangkah maju dan mengerem tanpa selip.',
+    },
+  ],
+  concreteExamples: [
+    {
+      id: 'phys-ex-1',
+      title: 'Mendorong Lemari Berat di Lantai Keramik',
+      scenario:
+        'Awalnya saat kamu mendorong pelan lemari kayu, lemari belum bergeser sama sekali karena gaya gesek statis mengimbangi doronganmu. Begitu doronganmu melewati batas gesek statis dan lemari mulai meluncur, rasanya tiba-tiba lebih ringan!',
+      connection:
+        'Itu bukti nyata $\\mu_k < \\mu_s$: gaya yang dibutuhkan untuk mempertahankan benda tetap meluncur lebih kecil daripada untuk memulai geraknya.',
+    },
+    {
+      id: 'phys-ex-2',
+      title: 'Kopi di Dashboard Mobil Saat Direm Mendadak',
+      scenario:
+        'Saat mobil melaju 60 km/jam lalu tiba-tiba direm, badan kita dan gelas di meja terdorong ke depan seakan ada yang mendorong.',
+      connection:
+        'Bukan ada gaya misterius ke depan—tubuh kita hanya mematuhi Hukum I Newton (inersia) yang ingin mempertahankan kecepatan awalnya.',
+    },
+  ],
+  visualAnimation: {
+    title: 'Simulasi Gaya Tarik vs Gaya Gesek pada Balok',
+    subtitle: 'Lihat transisi dari kondisi diam (statis), tepat akan bergerak, hingga meluncur dengan percepatan.',
+    sceneKind: 'balance_scale',
+    nodes: [
+      { id: 'berat', label: 'Gaya Berat (mg)', role: 'Menekan permukaan ke bawah' },
+      { id: 'normal', label: 'Gaya Normal (N)', role: 'Menopang tegak lurus bidang' },
+      { id: 'tarik', label: 'Gaya Tarik (F)', role: 'Menarik balok ke arah gerak' },
+      { id: 'gesek', label: 'Gaya Gesek (f)', role: 'Menahan sejajar permukaan' },
+    ],
+    steps: [
+      {
+        id: 'pstep-1',
+        title: '1. Keseimbangan Vertikal',
+        caption: 'Pada bidang datar tanpa gaya miring, gaya normal N menyeimbangkan berat mg.',
+        activeNodeIds: ['berat', 'normal'],
+        flowLabel: 'N = m · g',
+      },
+      {
+        id: 'pstep-2',
+        title: '2. Fase Diam (Gesek Statis)',
+        caption: 'Jika gaya tarik F masih lebih kecil dari f_s maks, balok diam dan f_s = F.',
+        activeNodeIds: ['tarik', 'gesek'],
+        flowLabel: 'F <= μ_s · N → a = 0',
+      },
+      {
+        id: 'pstep-3',
+        title: '3. Fase Meluncur (Hukum II)',
+        caption: 'Saat F melampaui f_s maks, benda melaju memakai gesek kinetis f_k = μ_k · N.',
+        activeNodeIds: ['tarik', 'gesek', 'normal'],
+        flowLabel: 'a = (F - f_k) / m',
+      },
+    ],
+    videoSearchQuery: 'animasi hukum newton dan gaya gesek fisika dasar bahasa indonesia',
+    videoTitleHint: 'Visualisasi Diagram Gaya Bebas, Hukum Newton I-III, & Gaya Gesek',
+  },
+  visualAnalogy: {
+    title: 'Analogi Tarik Tambang & Sepatu di Lantai Licin',
+    everydayScene: 'Membandingkan gaya tarik dan gaya gesek seperti adu kuat dua tim di lantai yang tingkat kekasarannya bisa berubah.',
+    caption: 'Bayangkan setiap komponen rumus punya tugas fisik yang jelas di lantai.',
+    callouts: [
+      {
+        id: 'pcal-1',
+        everydayPart: 'Tekanan Kaki ke Lantai',
+        textbookConcept: 'Gaya Normal (N)',
+        meaning: 'Makin berat tekanan ke lantai, makin kuat pula cengkeraman gesekan yang bisa muncul.',
+      },
+      {
+        id: 'pcal-2',
+        everydayPart: 'Lem Kering Awal Sebelum Geser',
+        textbookConcept: 'Gesek Statis Maks (μ_s · N)',
+        meaning: 'Batas minimal tenaga dorong yang harus ditembus supaya barang benar-benar mulai bergerak.',
+      },
+      {
+        id: 'pcal-3',
+        everydayPart: 'Selisih Kekuatan Dua Tim',
+        textbookConcept: 'Resultan Gaya (ΣF = m · a)',
+        meaning: 'Hanya sisa gaya setelah dikurangi hambatan geseklah yang benar-benar mempercepat benda.',
+      },
+    ],
+  },
+  sections: [
+    {
+      id: 'psec-1',
+      heading: '1. Hukum I, II, dan III Newton sebagai Bahasa Gerak',
+      paragraphs: [
+        'Banyak orang mengira benda yang bergerak pasti selalu didorong gaya ke depan. Padahal menurut Hukum I Newton (inersia), benda yang bergerak lurus dengan kecepatan tetap justru memiliki resultan gaya total sama dengan nol ($\\Sigma F = 0$). Gaya hanya dibutuhkan untuk MENGUBAH gerak—entah mempercepat, memperlambat, atau membelokkan arahnya.',
+        'Perubahan gerak itu diukur secara kuantitatif oleh Hukum II Newton: $\\Sigma F = m \\cdot a$. Artinya percepatan $a$ tumbuh makin besar jika resultan gaya diperbesar, namun tertahan jika massa kelembaman $m$ makin besar.',
+        'Sementara itu, Hukum III Newton mengingatkan bahwa gaya selalu datang berpasangan antara DUA benda berbeda ($F_{\\text{aksi}} = -F_{\\text{reaksi}}$). Gaya berat $w$ dan gaya normal $N$ pada balok di meja BUKAN pasangan aksi-reaksi karena keduanya bekerja pada benda yang sama (balok)!',
+      ],
+      analogy:
+        'Ibaratnya seperti naik motor di jalan tol rata dengan kecepatan tepat 60 km/jam konstan: tarikan mesin ke depan sama persis dengan hambatan angin dan gesekan ban ke belakang, sehingga total gayanya nol meski motornya sedang melaju.',
+      keyTakeaway:
+        'Kecepatan konstan berarti ΣF = 0 (a = 0); percepatan muncul hanya jika ada resultan gaya bersih tidak nol.',
+    },
+    {
+      id: 'psec-2',
+      heading: '2. Cara Menggambar Diagram Benda Bebas & Menghitung Gaya Gesek',
+      paragraphs: [
+        'Sebelum memasukkan angka ke rumus, gambarlah seluruh gaya yang bekerja pada satu benda saja: gaya berat $w = mg$ ke bawah, gaya normal $N$ tegak lurus bidang kontak, gaya dorong/tarik $F$, serta gaya gesek $f$ yang berlawanan arah gerak.',
+        'Jebakan klasik saat ujian adalah membedakan gaya gesek statis dan kinetis. Pertama, selalu hitung batas statis maksimum $f_{s,\\text{maks}} = \\mu_s N$. Jika gaya tarik sejajar bidang masih di bawah $f_{s,\\text{maks}}$, benda TETAP DIAM dan gaya geseknya sama dengan gaya tariknya (bukan $f_{s,\\text{maks}}$!).',
+        'Baru jika gaya tarik melebihi $f_{s,\\text{maks}}$, benda mulai bergerak dan kita langsung berpindah memakai gaya gesek kinetis $f_k = \\mu_k N$ untuk mencari percepatan $a = \\frac{F - f_k}{m}$.',
+      ],
+      analogy:
+        'Gaya gesek statis itu seperti pintu yang dikunci selot penahan: kalau kamu ketuk pelan dengan tenaga 10 N, pintu membalas tahan tepat 10 N supaya tidak jebol. Baru setelah tenaga dorongmu melebihi kekuatan kunci maksimal, pintu terbuka dan terasa lebih ringan.',
+      keyTakeaway:
+        'Selalu cek $F$ terhadap $f_{s,\\text{maks}} = \\mu_s N$ dulu; gunakan $\\mu_k N$ hanya ketika benda sudah dipastikan bergerak.',
+    },
+    {
+      id: 'psec-3',
+      heading: '3. Menaklukkan Soal Bidang Miring Tanpa Salah Sinus-Cosinus',
+      paragraphs: [
+        'Pada bidang miring bersudut $\\theta$ terhadap horizontal, kita memutar sumbu koordinat sehingga sumbu-X sejajar permukaan miring dan sumbu-Y tegak lurus permukaan miring. Dengan begitu, gerak benda hanya terjadi di sumbu-X.',
+        'Gaya berat $w = mg$ harus diurai menjadi $w_x = mg\\sin\\theta$ yang menarik benda meluncur turun sepanjang kemiringan, serta $w_y = mg\\cos\\theta$ yang menekan permukaan miring. Karena tidak ada gerak menembus bidang pada sumbu-Y, gaya normalnya adalah $N = mg\\cos\\theta$ (bukan $mg$!).',
+        'Setelah $N$ ditemukan, gaya gesek tinggal mengikuti $f = \\mu N = \\mu mg\\cos\\theta$, lalu selisihkan komponen gaya di sepanjang lintasan miring untuk memperoleh percepatan.',
+      ],
+      analogy:
+        'Bayangkan papan seluncur anak di taman: makin curam sudut $\\theta$ (makin besar $\\sin\\theta$), makin kuat tarikan ke bawah papan, tapi makin kecil tekanan badan ke papan ($\\cos\\theta$) sehingga gesekannya juga berkurang.',
+      keyTakeaway:
+        'Pada bidang miring bebas gaya luar vertikal: $w_x = mg\\sin\\theta$ dan $N = mg\\cos\\theta$.',
+    },
+  ],
+  workedExamples: [
+    {
+      id: 'we-phys-1',
+      tier: 'Level Dasar',
+      title: 'Cek Gerak Balok di Lantai Datar Kasar (Statis vs Kinetis)',
+      problem:
+        'Sebuah kotak bermassa $m = 5\\ \\text{kg}$ diletakkan di atas lantai datar dengan koefisien gesek statis $\\mu_s = 0,4$ dan kinetis $\\mu_k = 0,25$ ($g = 10\\ \\text{m/s}^2$). Kotak ditarik horizontal dengan gaya $F = 25\\ \\text{N}$. Tentukan percepatan kotak!',
+      givenAndAsked: {
+        given: [
+          'Massa balok: $m = 5\\ \\text{kg}$',
+          'Percepatan gravitasi: $g = 10\\ \\text{m/s}^2$',
+          'Koefisien gesek: $\\mu_s = 0,4$, $\\mu_k = 0,25$',
+          'Gaya tarik horizontal: $F = 25\\ \\text{N}$',
+        ],
+        asked: 'Apakah balok bergerak, dan berapa percepatan $a$ balok tersebut?',
+      },
+      formulaConcept: {
+        formulaLatex:
+          '$$N = m g \\qquad f_{s,\\text{maks}} = \\mu_s N \\qquad a = \\frac{F - \\mu_k N}{m}$$',
+        symbolMeanings:
+          '$N$ = gaya normal (N), $f_{s,\\text{maks}}$ = batas maksimum gesek statis (N), $f_k$ = gesek kinetis (N), $a$ = percepatan ($\\text{m/s}^2$).',
+      },
+      steps: [
+        {
+          stepNumber: 1,
+          expression: '$$N = m \\cdot g = 5 \\times 10 = 50\\ \\text{N}$$',
+          why: 'Kita cari gaya normal dulu karena gaya tarik murni horizontal (tidak mengangkat balok ke atas), jadi lantai menopang penuh berat balok.',
+        },
+        {
+          stepNumber: 2,
+          expression: '$$f_{s,\\text{maks}} = \\mu_s N = 0,4 \\times 50 = 20\\ \\text{N}$$',
+          why: 'Langkah wajib sebelum menghitung percepatan! Karena gaya tarik $F = 25\\ \\text{N} > 20\\ \\text{N}$, tarikan berhasil mengalahkan gesek statis sehingga balok PASTI bergerak.',
+        },
+        {
+          stepNumber: 3,
+          expression: '$$f_k = \\mu_k N = 0,25 \\times 50 = 12,5\\ \\text{N}$$',
+          why: 'Begitu balok meluncur, gesekannya turun memakai koefisien gesek kinetis $\\mu_k = 0,25$.',
+        },
+        {
+          stepNumber: 4,
+          expression: '$$a = \\frac{F - f_k}{m} = \\frac{25 - 12,5}{5} = \\frac{12,5}{5} = 2,5\\ \\text{m/s}^2$$',
+          why: 'Masukkan resultan gaya bersih $(F - f_k)$ ke Hukum II Newton $\\Sigma F = m a$ untuk mendapat percepatannya.',
+        },
+      ],
+      finalAnswer: 'Balok bergerak dengan percepatan $a = 2,5\\ \\text{m/s}^2$ searah gaya tarik.',
+    },
+    {
+      id: 'we-phys-2',
+      tier: 'Level Ujian',
+      title: 'Balok Meluncur Turun pada Bidang Miring Kasar',
+      problem:
+        'Sebuah balok bermassa $m = 4\\ \\text{kg}$ dilepas dari keadaan diam di puncak bidang miring kasar bersudut $\\theta = 37^\\circ$ ($\\sin 37^\\circ = 0,6$; $\\cos 37^\\circ = 0,8$; $g = 10\\ \\text{m/s}^2$). Jika koefisien gesek kinetis $\\mu_k = 0,25$, hitung percepatan balok saat meluncur turun!',
+      givenAndAsked: {
+        given: [
+          'Massa balok $m = 4\\ \\text{kg}$, sudut $\\theta = 37^\\circ$',
+          '$\\sin 37^\\circ = 0,6$, $\\cos 37^\\circ = 0,8$, $g = 10\\ \\text{m/s}^2$',
+          'Koefisien gesek kinetis $\\mu_k = 0,25$',
+        ],
+        asked: 'Berapa percepatan $a$ balok menuruni bidang miring?',
+      },
+      formulaConcept: {
+        formulaLatex:
+          '$$N = mg\\cos\\theta \\qquad w_x = mg\\sin\\theta \\qquad a = \\frac{w_x - \\mu_k N}{m}$$',
+        symbolMeanings:
+          '$w_x$ = komponen berat yang menarik turun sejajar bidang, $N$ = gaya normal tegak lurus bidang miring.',
+      },
+      steps: [
+        {
+          stepNumber: 1,
+          expression: '$$w_x = m g \\sin 37^\\circ = 4 \\times 10 \\times 0,6 = 24\\ \\text{N}$$',
+          why: 'Komponen inilah yang menarik balok meluncur turun mengikuti kemiringan papan.',
+        },
+        {
+          stepNumber: 2,
+          expression: '$$N = m g \\cos 37^\\circ = 4 \\times 10 \\times 0,8 = 32\\ \\text{N}$$',
+          why: 'Pada bidang miring, lantai hanya menahan komponen berat yang tegak lurus bidang ($mg\\cos\\theta$), bukan seluruh $mg = 40\\ \\text{N}$.',
+        },
+        {
+          stepNumber: 3,
+          expression: '$$f_k = \\mu_k N = 0,25 \\times 32 = 8\\ \\text{N}$$',
+          why: 'Gaya gesek kinetis menahan arah ke atas bidang miring, berlawanan dengan arah luncur balok.',
+        },
+        {
+          stepNumber: 4,
+          expression: '$$a = \\frac{w_x - f_k}{m} = \\frac{24 - 8}{4} = \\frac{16}{4} = 4\\ \\text{m/s}^2$$',
+          why: 'Resultan gaya sejajar bidang miring dibagi massa menghasilkan percepatan balok.',
+        },
+      ],
+      finalAnswer: 'Percepatan balok menuruni bidang miring adalah $a = 4\\ \\text{m/s}^2$.',
+    },
+  ],
+  examPrediction: {
+    kisiKisi: [
+      {
+        id: 'pkisi-1',
+        subTopic: 'Balok di Bidang Datar dengan Gaya Tarik Membentuk Sudut',
+        priority: 'Wajib Keluar',
+        reason: 'Dosen sering menguji apakah siswa ingat bahwa gaya tarik miring mengubah nilai gaya normal $N = mg - F\\sin\\alpha$.',
+      },
+      {
+        id: 'pkisi-2',
+        subTopic: 'Cek Status Diam vs Gerak Lewat Batas Gesek Statis Maksimum',
+        priority: 'Sering Jadi Jebakan',
+        reason: 'Jika $F < f_{s,\\text{maks}}$, percepatan pasti $0$ dan gaya gesek = $F$, bukan $\\mu_s N$.',
+      },
+      {
+        id: 'pkisi-3',
+        subTopic: 'Bidang Miring Kasar & Sistem Dua Balok Terhubung Katrol',
+        priority: 'Konsep Kunci',
+        reason: 'Menguji penguraian komponen $\\sin\\theta$ dan $\\cos\\theta$ serta konsistensi tanda percepatan sistem.',
+      },
+    ],
+    commonTraps: [
+      {
+        id: 'ptrap-1',
+        trapTitle: 'Menganggap gaya normal selalu sama dengan berat (N = mg)',
+        twistPattern:
+          'Soal memberi gaya tarik membentuk sudut ke atas atau meletakkan balok di bidang miring/lift bergerak.',
+        howToAvoid:
+          'Selalu tulis $\\Sigma F_y = 0$ (atau $m a_y$) dulu untuk menghitung $N$, jangan pernah otomatis menulis $N = mg$!',
+      },
+      {
+        id: 'ptrap-2',
+        trapTitle: 'Memakai koefisien kinetis padahal benda belum bergerak',
+        twistPattern:
+          'Soal menyebut $\\mu_s = 0,5$, $\\mu_k = 0,3$, dan gaya dorong kecil, lalu langsung ditanya besar gaya gesek.',
+        howToAvoid:
+          'Bandingkan $F$ dengan $f_{s,\\text{maks}} = \\mu_s N$ lebih dulu sebagai pemeriksaan pertama.',
+      },
+    ],
+    predictedQuestions: [
+      {
+        id: 'ppred-1',
+        kind: 'Hitungan',
+        difficulty: 'Level Dasar',
+        question:
+          'Sebuah peti bermassa $10\\ \\text{kg}$ berada di lantai kasar ($\\mu_s = 0,5$; $\\mu_k = 0,3$; $g = 10\\ \\text{m/s}^2$) didorong gaya horizontal $35\\ \\text{N}$. Berapa besar gaya gesek yang bekerja pada peti?',
+        steps: [
+          'Hitung gaya normal: $N = mg = 10 \\times 10 = 100\\ \\text{N}$.',
+          'Hitung batas gesek statis maksimum: $f_{s,\\text{maks}} = 0,5 \\times 100 = 50\\ \\text{N}$.',
+          'Karena gaya dorong $35\\ \\text{N} < 50\\ \\text{N}$, peti MASIH DIAM! Maka gaya gesek statis cukup mengimbangi gaya dorongnya saja, yakni $35\\ \\text{N}$.',
+        ],
+        finalAnswer: '$f_s = 35\\ \\text{N}$ (peti tetap diam, percepatan $a = 0$).',
+        coreTip: 'Jangan terjebak menjawab $50\\ \\text{N}$ atau $30\\ \\text{N}$—benda diam memakai $f_s = F_{\\text{dorong}}$.',
+      },
+      {
+        id: 'ppred-2',
+        kind: 'Hitungan',
+        difficulty: 'Level Ujian',
+        question:
+          'Balok $2\\ \\text{kg}$ ditarik ke kanan dengan gaya $F = 20\\ \\text{N}$ membentuk sudut $37^\\circ$ di atas horizontal ($\\cos 37^\\circ = 0,8$, $\\sin 37^\\circ = 0,6$, $\\mu_k = 0,25$, $g = 10\\ \\text{m/s}^2$). Tentukan percepatannya!',
+        steps: [
+          'Urai gaya tarik: $F_x = 20 \\cos 37^\\circ = 16\\ \\text{N}$, $F_y = 20 \\sin 37^\\circ = 12\\ \\text{N}$ ke atas.',
+          'Karena ditarik agak ke atas, lantai terbantu menopang: $N = mg - F_y = 20 - 12 = 8\\ \\text{N}$.',
+          'Gaya gesek kinetis: $f_k = 0,25 \\times 8 = 2\\ \\text{N}$.',
+          'Percepatan: $a = \\frac{F_x - f_k}{m} = \\frac{16 - 2}{2} = 7\\ \\text{m/s}^2$.',
+        ],
+        finalAnswer: '$a = 7\\ \\text{m/s}^2$ ke kanan.',
+        coreTip: 'Gaya tarik miring ke atas mengurangi gaya normal $N$, otomatis memperkecil gesekan!',
+      },
+      {
+        id: 'ppred-3',
+        kind: 'Konsep',
+        difficulty: 'Level Dasar',
+        question:
+          'Sebuah buku terdiam di atas meja. Mengapa gaya berat $w$ pada buku dan gaya normal $N$ dari meja BUKAN pasangan aksi-reaksi Hukum III Newton?',
+        steps: [
+          'Syarat pasangan aksi-reaksi adalah bekerja pada DUA benda berbeda.',
+          'Gaya berat $w$ (tarikan bumi ke buku) dan gaya normal $N$ (dorongan meja ke buku) sama-sama bekerja pada satu objek yaitu buku.',
+        ],
+        finalAnswer: 'Karena $w$ dan $N$ sama-sama bekerja pada satu benda (buku), bukan saling bertukar pada dua benda berbeda.',
+        coreTip: 'Pasangan aksi-reaksi sejati dari gaya normal meja→buku adalah tekanan buku→meja.',
+      },
+    ],
+  },
+  examKeyPoints: [
+    'Kecepatan konstan (GLB) artinya percepatan a = 0 sehingga resultan gaya ΣF = 0.',
+    'Pasangan Hukum III Newton selalu bekerja pada dua benda berbeda dan tidak saling meniadakan.',
+    'Selalu hitung f_s maks = μ_s · N sebelum memutuskan apakah benda bergerak atau diam.',
+    'Gaya normal N tidak selalu sama dengan mg: periksa gaya miring ke atas/bawah atau kemiringan bidang.',
+    'Pada bidang miring: komponen penarik sejajar bidang adalah mg sin θ dan gaya normalnya adalah mg cos θ.',
+  ],
+  flashcards: [
+    {
+      id: 'pfc-1',
+      front: 'Apa syarat utama berlakunya Hukum I Newton (ΣF = 0)?',
+      back: 'Benda berada dalam keadaan diam ATAU bergerak lurus beraturan (kecepatan tetap, percepatan nol).',
+      hint: 'Kecepatan konstan tetap termasuk ΣF = 0!',
+    },
+    {
+      id: 'pfc-2',
+      front: 'Mengapa gaya berat w dan gaya normal N pada buku di atas meja bukan pasangan aksi-reaksi?',
+      back: 'Karena keduanya bekerja pada benda yang sama (buku). Syarat Hukum III Newton harus bekerja pada dua benda berbeda.',
+    },
+    {
+      id: 'pfc-3',
+      front: 'Kapan kita memakai μ_s dan kapan memakai μ_k?',
+      back: 'μ_s dipakai mencari batas gesek statis maksimum saat benda masih diam atau tepat akan bergerak; μ_k dipakai ketika benda sudah meluncur.',
+    },
+    {
+      id: 'pfc-4',
+      front: 'Bagaimana rumus gaya normal pada bidang miring sudut θ tanpa gaya luar vertikal?',
+      back: 'N = m · g · cos θ (karena gaya berat tegak lurus ke bawah diurai terhadap sumbu permukaan miring).',
+    },
+    {
+      id: 'pfc-5',
+      front: 'Apa yang terjadi pada gaya normal jika balok ditarik agak ke atas membentuk sudut α?',
+      back: 'Gaya normal berkurang menjadi N = m·g - F·sin α karena komponen vertikal tarikan ikut meringankan beban lantai.',
+    },
+    {
+      id: 'pfc-6',
+      front: 'Jika f_s maks = 30 N dan kita mendorong hanya 18 N, berapa gaya gesek yang bekerja?',
+      back: '18 N (sama dengan gaya dorongnya, selama dorongan belum melampaui batas maksimum 30 N).',
+    },
+    {
+      id: 'pfc-7',
+      front: 'Mengapa memulai mendorong lemari terasa lebih berat daripada menjaganya terus meluncur?',
+      back: 'Karena koefisien gesek statis (μ_s) selalu lebih besar daripada koefisien gesek kinetis (μ_k).',
+    },
+    {
+      id: 'pfc-8',
+      front: 'Apa arah gaya gesek selalu berlawanan dengan arah gerak?',
+      back: 'Gaya gesek selalu berlawanan dengan arah GERAK RELATIF atau kecenderungan selip antara dua permukaan yang bersentuhan.',
+    },
+    {
+      id: 'pfc-9',
+      front: 'Satuan SI dari gaya 1 Newton setara dengan apa?',
+      back: '1 N = 1 kg · m/s² (gaya yang memberi percepatan 1 m/s² pada massa 1 kg).',
+    },
+    {
+      id: 'pfc-10',
+      front: 'Dalam soal lift yang dipercepat ke atas dengan percepatan a, bagaimana gaya normal lantainya?',
+      back: 'N = m(g + a), terasa lebih berat daripada saat diam.',
+    },
+  ],
+  quiz: [
+    {
+      id: 'pq-1',
+      type: 'mcq',
+      question:
+        'Sebuah mobil melaju lurus di jalan tol dengan kecepatan konstan 72 km/jam. Resultan gaya total yang bekerja pada mobil tersebut adalah...',
+      options: ['Lebih besar dari berat mobil', 'Nol', 'Sama dengan gaya dorong mesin saja', 'Bergantung pada warna aspal'],
+      correctIndex: 1,
+      explanation: 'Kecepatan konstan berarti percepatan a = 0. Sesuai Hukum I Newton, ΣF = m·a = 0.',
+    },
+    {
+      id: 'pq-2',
+      type: 'mcq',
+      question:
+        'Balok bermassa 4 kg berada di lantai datar kasar (μ_s = 0,5; μ_k = 0,25; g = 10 m/s²). Jika didorong mendatar 15 N, besar gaya gesek yang terjadi adalah...',
+      options: ['20 N', '15 N', '10 N', '5 N'],
+      correctIndex: 1,
+      explanation: 'Batas f_s maks = 0,5 × 40 = 20 N. Karena dorongan 15 N < 20 N, balok diam dan f_s = 15 N.',
+    },
+    {
+      id: 'pq-3',
+      type: 'mcq',
+      question:
+        'Pada bidang miring licin bersudut 30° terhadap datar, balok 6 kg dilepaskan tanpa kecepatan awal (g = 10 m/s²). Percepatannya adalah...',
+      options: ['5 m/s²', '8,6 m/s²', '10 m/s²', '3 m/s²'],
+      correctIndex: 0,
+      explanation: 'Pada bidang miring licin, a = g sin 30° = 10 × 0,5 = 5 m/s².',
+    },
+    {
+      id: 'pq-4',
+      type: 'mcq',
+      question:
+        'Mengapa saat mobil direm mendadak, penumpang terdorong ke depan?',
+      options: [
+        'Sifat kelembaman tubuh mempertahankan gerak lurus sebelumnya (Hukum I Newton)',
+        'Gaya gravitasi tiba-tiba berbalik ke depan',
+        'Udara di dalam kabin menyedot penumpang maju',
+        'Gesekan kursi bertambah ke arah depan',
+      ],
+      correctIndex: 0,
+      explanation: 'Inersia (Hukum I Newton) membuat tubuh tetap ingin mempertahankan kelajuan awalnya ketika mobil melambat.',
+    },
+    {
+      id: 'pq-5',
+      type: 'mcq',
+      question:
+        'Gaya normal N dan gaya berat w pada kotak diam di lantai bukan merupakan pasangan aksi-reaksi karena...',
+      options: [
+        'Keduanya bekerja pada benda yang sama',
+        'Besar keduanya selalu berbeda jauh',
+        'Keduanya selalu tegak lurus satu sama lain',
+        'Gaya normal tidak pernah ada di Bumi',
+      ],
+      correctIndex: 0,
+      explanation: 'Pasangan aksi-reaksi Hukum III Newton wajib bekerja pada dua benda berbeda.',
+    },
+    {
+      id: 'pq-6',
+      type: 'mcq',
+      question:
+        'Jika massa sebuah benda dijadikan dua kali lipat sedangkan resultan gaya totalnya dijaga tetap, percepatan benda menjadi...',
+      options: ['Setengah kali semula', 'Dua kali semula', 'Empat kali semula', 'Tetap sama'],
+      correctIndex: 0,
+      explanation: 'Dari a = ΣF / m, percepatan berbanding terbalik dengan massa.',
+    },
+    {
+      id: 'pq-7',
+      type: 'mcq',
+      question:
+        'Balok 5 kg ditarik mendatar 30 N di lantai datar (μ_s = 0,4; μ_k = 0,2; g = 10 m/s²). Berapa percepatan balok?',
+      options: ['4 m/s²', '2 m/s²', '6 m/s²', '0 m/s² (diam)'],
+      correctIndex: 0,
+      explanation: 'N = 50 N, f_s maks = 20 N (< 30 N, bergerak). Maka f_k = 0,2 × 50 = 10 N, dan a = (30 - 10)/5 = 4 m/s².',
+    },
+    {
+      id: 'pq-8',
+      type: 'mcq',
+      question:
+        'Komponen gaya berat yang menekan permukaan bidang miring sudut θ dan dilawan oleh gaya normal adalah...',
+      options: ['mg cos θ', 'mg sin θ', 'mg tan θ', 'mg / cos θ'],
+      correctIndex: 0,
+      explanation: 'Proyeksi berat tegak lurus permukaan miring bernilai mg cos θ.',
+    },
+    {
+      id: 'pq-9',
+      type: 'mcq',
+      question:
+        'Ketika sebuah kotak ditarik dengan tali membentuk sudut 37° ke atas terhadap lantai datar, besar gaya normal lantai menjadi...',
+      options: [
+        'Lebih kecil dari berat kotak (mg)',
+        'Lebih besar dari berat kotak (mg)',
+        'Selalu tepat nol',
+        'Sama dengan gaya gesek statis',
+      ],
+      correctIndex: 0,
+      explanation: 'Komponen vertikal tarikan F sin 37° membantu mengangkat kotak sedikit, jadi beban tekan ke lantai berkurang.',
+    },
+    {
+      id: 'pq-10',
+      type: 'mcq',
+      question:
+        'Dalam sistem lift bermassa orang 60 kg yang bergerak dipercepat ke atas sebesar 2 m/s² (g = 10 m/s²), pembacaan timbangan di lantai lift adalah...',
+      options: ['720 N', '600 N', '480 N', '120 N'],
+      correctIndex: 0,
+      explanation: 'N - mg = m·a → N = m(g + a) = 60(10 + 2) = 720 N.',
+    },
+  ],
+};
+

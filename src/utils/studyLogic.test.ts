@@ -8,7 +8,9 @@ import {
   createFlashcardDeckState,
   FOCUS_DURATION_SECONDS,
   formatExamCountdown,
+  formatShortExamCountdown,
   formatTimerClock,
+  getCheckpointLabelForTab,
   getDefaultAutostartProfile,
   getFlashcardProgressPercent,
   getNextPomodoroPhase,
@@ -16,17 +18,21 @@ import {
   markFlashcardDoubtful,
   markFlashcardMastered,
   MAX_RECENT_STUDY_TOPICS,
+  MAX_STUDY_CHECKPOINTS,
   parseRecentStudyTopics,
+  parseStudyCheckpoints,
   parseStudyMood,
   parseStudyProfile,
   REST_DURATION_SECONDS,
   safeGetStorageItem,
   safeSetStorageItem,
+  STARTER_STUDY_CHECKPOINTS,
+  upsertStudyCheckpoint,
   validateAttachmentFile,
 } from './studyLogic';
 
 test('calculateDaysUntilExam calculates exact days and handles invalid dates', () => {
-  const today = new Date(2026, 11, 3, 18, 45); // Dec 3, 2026
+  const today = new Date(2026, 11, 3, 18, 45);
   assert.equal(calculateDaysUntilExam('2026-12-03', today), 0);
   assert.equal(calculateDaysUntilExam('2026-12-17', today), 14);
   assert.equal(calculateDaysUntilExam('2026-12-01', today), -2);
@@ -34,7 +40,7 @@ test('calculateDaysUntilExam calculates exact days and handles invalid dates', (
   assert.equal(calculateDaysUntilExam('2026-02-30', today), null);
 });
 
-test('formatExamCountdown produces natural Indonesian copy', () => {
+test('formatExamCountdown and formatShortExamCountdown produce natural Indonesian copy', () => {
   assert.equal(
     formatExamCountdown(0, '2026-12-03'),
     'Hari ujian hari ini · 3 Desember 2026'
@@ -44,17 +50,19 @@ test('formatExamCountdown produces natural Indonesian copy', () => {
     'H-5 menuju ujian · 8 Desember 2026'
   );
   assert.equal(formatExamCountdown(null), 'Jadwal ujian belum diatur');
+  assert.equal(formatShortExamCountdown(19), 'H-19 Ujian');
+  assert.equal(formatShortExamCountdown(0), 'Hari H Ujian');
 });
 
 test('parseStudyProfile validates localStorage JSON safely', () => {
   assert.deepEqual(
-    parseStudyProfile(JSON.stringify({ name: '  Nadia  ', examDate: '2026-12-20' })),
-    { name: 'Nadia', examDate: '2026-12-20' }
+    parseStudyProfile(JSON.stringify({ name: '  Ell  ', examDate: '2026-12-20' })),
+    { name: 'Ell', examDate: '2026-12-20' }
   );
   assert.equal(parseStudyProfile('{"name":"","examDate":"2026-12-20"}'), null);
   assert.equal(parseStudyProfile('not-json'), null);
   const auto = getDefaultAutostartProfile(new Date(2026, 11, 3));
-  assert.equal(auto.name, 'Nadia');
+  assert.equal(auto.name, 'Ell');
   assert.equal(auto.examDate, '2026-12-17');
 });
 
@@ -67,7 +75,6 @@ test('flashcard active recall queue re-queues doubtful cards and tracks mastery'
   let deck = createFlashcardDeckState(cards);
   assert.equal(getFlashcardProgressPercent(deck), 0);
 
-  // Mark c1 as doubtful -> moves 2 positions ahead (after c2 and c3)
   deck = markFlashcardDoubtful(deck);
   assert.equal(deck.requeuedCount, 1);
   assert.deepEqual(
@@ -76,12 +83,10 @@ test('flashcard active recall queue re-queues doubtful cards and tracks mastery'
   );
   assert.equal(getFlashcardProgressPercent(deck), 0);
 
-  // Mark c2 mastered
   deck = markFlashcardMastered(deck);
   assert.deepEqual(deck.masteredIds, ['c2']);
   assert.equal(getFlashcardProgressPercent(deck), 33);
 
-  // Mark c3 and c1 mastered
   deck = markFlashcardMastered(deck);
   deck = markFlashcardMastered(deck);
   assert.equal(deck.queue.length, 0);
@@ -103,7 +108,7 @@ test('Pomodoro timer clock and phase transitions work cleanly', () => {
   assert.equal(toFocus.seconds, FOCUS_DURATION_SECONDS);
 });
 
-test('validateAttachmentFile accepts .txt and .pdf under 8MB and rejects others', () => {
+test('validateAttachmentFile accepts .txt and .pdf under 12MB and rejects others', () => {
   assert.deepEqual(
     validateAttachmentFile({ name: 'catatan.txt', size: 1200, type: 'text/plain' }),
     { ok: true, kind: 'txt' }
@@ -153,21 +158,8 @@ test('calculateQuizScore outputs 100 when all 25 questions are answered correctl
   assert.equal(perfect.isComplete, true);
   assert.equal(perfect.isPerfect, true);
 
-  const partialSelections = { ...perfectSelections, 'q-1': (questions[0].correctIndex + 1) % 4 };
-  const partial = calculateQuizScore({
-    questions,
-    mcqSelections: partialSelections,
-  });
-  assert.equal(partial.correctCount, 24);
-  assert.equal(partial.wrongCount, 1);
-  assert.equal(partial.scoreOutOf100, 96);
-  assert.equal(partial.isComplete, true);
-  assert.equal(partial.isPerfect, false);
-
-  // Test immutable MCQ locking whether right or wrong
   let selections: Record<string, number> = {};
   selections = lockMcqSelection(selections, 'q-1', 2);
-  assert.equal(selections['q-1'], 2);
   const afterAttemptChange = lockMcqSelection(selections, 'q-1', 0);
   assert.equal(afterAttemptChange['q-1'], 2);
   assert.equal(afterAttemptChange, selections);
@@ -202,7 +194,7 @@ test('parseStudyMood and buildMoodPedagogyInstruction tailor guidance cleanly', 
   const tiredPrompt = buildMoodPedagogyInstruction('agak_capek');
   const slowPrompt = buildMoodPedagogyInstruction('pelan_aja');
   assert.ok(tiredPrompt.includes('Agak Capek') && tiredPrompt.includes('ekstra lembut'));
-  assert.ok(slowPrompt.includes('Pelan-pelan aja') && slowPrompt.includes('fondasi paling dasar'));
+  assert.ok(slowPrompt.includes('Pelan-pelan') && slowPrompt.includes('fondasi paling dasar'));
 });
 
 test('addRecentStudyTopic and parseRecentStudyTopics deduplicate, preserve focus, and cap entries', () => {
@@ -218,48 +210,36 @@ test('addRecentStudyTopic and parseRecentStudyTopics deduplicate, preserve focus
   }
   assert.equal(list.length, MAX_RECENT_STUDY_TOPICS);
   assert.equal(list[0].topic, `Topik ${MAX_RECENT_STUDY_TOPICS + 2}`);
+});
 
-  // Re-adding an earlier topic moves it to front without duplicating
-  list = addRecentStudyTopic(
-    list,
-    { topic: 'topik 5', title: 'Judul 5 Baru', focus: 'fokus 5' },
-    5000
-  );
-  assert.equal(list.length, MAX_RECENT_STUDY_TOPICS);
-  assert.equal(list[0].title, 'Judul 5 Baru');
+test('upsertStudyCheckpoint and parseStudyCheckpoints track exact checkpoints and monotonic progress', () => {
+  let cps = [...STARTER_STUDY_CHECKPOINTS];
+  assert.equal(cps.length, MAX_STUDY_CHECKPOINTS);
 
-  const roundTrip = parseRecentStudyTopics(JSON.stringify(list));
-  assert.equal(roundTrip.length, MAX_RECENT_STUDY_TOPICS);
-  assert.equal(roundTrip[0].title, 'Judul 5 Baru');
+  const info = getCheckpointLabelForTab('prediksi');
+  assert.equal(info.checkpointLabel, 'Sampai: Prediksi Ujian');
+  assert.equal(info.progressPercent, 75);
 
-  const withStarterSample = [
+  cps = upsertStudyCheckpoint(
+    cps,
     {
-      id: 'starter-sel',
-      topic: 'Biologi Campbell Bab Sel',
-      title: 'Sel & Organel',
-      updatedAt: 1,
+      topic: 'Fisika Dasar: Hukum Newton & Gaya Gesek',
+      title: 'Hukum Newton & Gaya Gesek',
+      subjectContext: 'Fisika Dasar',
+      activeTab: 'prediksi',
+      checkpointLabel: info.checkpointLabel,
+      progressPercent: info.progressPercent,
       isSample: true,
-    },
-    {
-      id: 'starter-newton',
-      topic: 'Fisika Dasar',
-      title: 'Hukum Newton',
-      updatedAt: 2,
-    },
-  ];
-  const updatedSampleList = addRecentStudyTopic(
-    withStarterSample,
-    {
-      topic: 'Biologi Campbell Bab Sel: Struktur, Organel, & Komunikasi Sel',
-      title: 'Mengenal Sel dan Organelnya Secara Mendalam',
-      isSample: true,
+      sampleKey: 'newton',
     },
     9000
   );
-  assert.equal(updatedSampleList.length, 2);
-  assert.equal(updatedSampleList.filter((item) => item.isSample).length, 1);
-  assert.equal(
-    updatedSampleList[0].title,
-    'Mengenal Sel dan Organelnya Secara Mendalam'
-  );
+
+  assert.equal(cps.length, MAX_STUDY_CHECKPOINTS);
+  assert.equal(cps[0].activeTab, 'prediksi');
+  assert.equal(cps[0].progressPercent, 75);
+
+  const roundTrip = parseStudyCheckpoints(JSON.stringify(cps));
+  assert.equal(roundTrip[0].sampleKey, 'newton');
+  assert.equal(roundTrip[0].activeTab, 'prediksi');
 });

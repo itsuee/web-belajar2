@@ -15,6 +15,7 @@ import {
   normalizeQuizQuestions,
   normalizeReferenceSources,
   normalizeStudyPackage,
+  normalizeWorkedExamples,
 } from '../utils/studyNormalizer.ts';
 import {
   decodeXmlEntities,
@@ -273,7 +274,7 @@ export function formatApiError(err: unknown): {
     errStatus === 503
   ) {
     return {
-      status: 500,
+      status: 503,
       code: 'MODEL_UNAVAILABLE',
       message:
         'Server beberapa model AI lagi ramai bersamaan. Tunggu beberapa detik lalu klik "Coba Lagi" ya.',
@@ -374,26 +375,25 @@ async function generateContentResilient<T>(
         return parsed;
       },
       {
+        cooldownMs: 60_000,
         attemptTimeoutMs: params.attemptTimeoutMs ?? 20_000,
         totalBudgetMs: isVercel ? 52_000 : 58_000,
         requireMultimodalFile: params.requireMultimodalFile,
         preferModelId: lastWorkingModel,
-        onSwitch: (failedModel, kind, err) => {
+        onSwitch: (failedModel, kind) => {
           if (lastWorkingModel === failedModel) {
             lastWorkingModel = undefined;
           }
           persistCooldownState(modelCooldownUntil, lastWorkingModel);
-          const snippet =
-            err instanceof Error ? err.message.replace(/\s+/g, ' ').slice(0, 120) : '';
           console.info(
-            `[model-failover] Switching from ${failedModel} (${kind}: ${snippet})`
+            `[model-router] Switching from ${failedModel} to backup (${kind})`
           );
         },
       }
     );
     lastWorkingModel = modelUsed;
     persistCooldownState(modelCooldownUntil, lastWorkingModel);
-    console.info(`[model-failover] Served via ${modelUsed}`);
+    console.info(`[model-router] Served via ${modelUsed}`);
     return value;
   } finally {
     persistCooldownState(modelCooldownUntil, lastWorkingModel);
@@ -668,6 +668,127 @@ const lessonAndFlashcardsSchema = {
         },
         required: ['id', 'heading', 'paragraphs', 'analogy', 'keyTakeaway'],
       },
+    },
+    workedExamples: {
+      type: Type.ARRAY,
+      description:
+        'Khusus topik hitungan, sains kuantitatif, matematika, fisika, kimia, akuntansi, atau ekonomi: buat 2 sampai 3 contoh soal langkah demi langkah ("Level Dasar" dan "Level Ujian") dengan Diketahui/Ditanya, rumus LaTeX, cara hitung bernomor, dan jawaban akhir. Boleh kosong [] untuk topik murni konseptual.',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          id: { type: Type.STRING },
+          tier: {
+            type: Type.STRING,
+            description: 'Pilih "Level Dasar" atau "Level Ujian".',
+          },
+          title: { type: Type.STRING },
+          problem: { type: Type.STRING },
+          givenAndAsked: {
+            type: Type.OBJECT,
+            properties: {
+              given: { type: Type.ARRAY, items: { type: Type.STRING } },
+              asked: { type: Type.STRING },
+            },
+            required: ['given', 'asked'],
+          },
+          formulaConcept: {
+            type: Type.OBJECT,
+            properties: {
+              formulaLatex: { type: Type.STRING },
+              symbolMeanings: { type: Type.STRING },
+            },
+            required: ['formulaLatex', 'symbolMeanings'],
+          },
+          steps: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                stepNumber: { type: Type.INTEGER },
+                expression: { type: Type.STRING },
+                why: { type: Type.STRING },
+              },
+              required: ['stepNumber', 'expression', 'why'],
+            },
+          },
+          finalAnswer: { type: Type.STRING },
+        },
+        required: [
+          'id',
+          'tier',
+          'title',
+          'problem',
+          'givenAndAsked',
+          'formulaConcept',
+          'steps',
+          'finalAnswer',
+        ],
+      },
+    },
+    examPrediction: {
+      type: Type.OBJECT,
+      description:
+        'Prediksi ujian berisi Kisi-Kisi terurut prioritas, Pola Soal & Jebakan Umum, dan 5 sampai 6 Paket Soal Prediksi Ulangan dengan langkah penyelesaian.',
+      properties: {
+        kisiKisi: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              id: { type: Type.STRING },
+              subTopic: { type: Type.STRING },
+              priority: {
+                type: Type.STRING,
+                description:
+                  'Pilih salah satu: "Wajib Keluar", "Sering Jadi Jebakan", atau "Konsep Kunci".',
+              },
+              reason: { type: Type.STRING },
+            },
+            required: ['id', 'subTopic', 'priority', 'reason'],
+          },
+        },
+        commonTraps: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              id: { type: Type.STRING },
+              trapTitle: { type: Type.STRING },
+              twistPattern: { type: Type.STRING },
+              howToAvoid: { type: Type.STRING },
+            },
+            required: ['id', 'trapTitle', 'twistPattern', 'howToAvoid'],
+          },
+        },
+        predictedQuestions: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              id: { type: Type.STRING },
+              kind: { type: Type.STRING, description: 'Pilih "Konsep" atau "Hitungan".' },
+              difficulty: {
+                type: Type.STRING,
+                description: 'Pilih "Level Dasar" atau "Level Ujian".',
+              },
+              question: { type: Type.STRING },
+              steps: { type: Type.ARRAY, items: { type: Type.STRING } },
+              finalAnswer: { type: Type.STRING },
+              coreTip: { type: Type.STRING },
+            },
+            required: [
+              'id',
+              'kind',
+              'difficulty',
+              'question',
+              'steps',
+              'finalAnswer',
+              'coreTip',
+            ],
+          },
+        },
+      },
+      required: ['kisiKisi', 'commonTraps', 'predictedQuestions'],
     },
     examKeyPoints: {
       type: Type.ARRAY,
@@ -1054,8 +1175,10 @@ export async function handleStudyGenerate(
       '5. Contoh Nyata Biar Kebayang ("concreteExamples"): Buat 2 sampai 3 contoh nyata atau studi kasus mini dari kehidupan sehari-hari yang langsung membuktikan konsep materi.',
       '6. Animasi & Visual ("visualAnimation" & "visualAnalogy"): Susun skenario animasi konsep 4-node & 3-4 tahap ("sceneKind" pilih: "cell_city", "process_flow", "balance_scale", "signal_wave", atau "network_hub") beserta "videoSearchQuery" YouTube bahasa Indonesia, serta jembatan analogi sehari-hari ("callouts": everydayPart vs textbookConcept).',
       '7. Materi Panjang & Mengalir ("sections"): Buat 5 sampai 6 bagian pembahasan terstruktur dari dasar ke penerapan & miskonsepsi umum. Tiap bagian wajib punya 3-4 paragraf yang cukup panjang dan bernas, langsung jelaskan istilah teknis pakai frasa "Ibaratnya seperti...", dan sertakan intisari.',
-      '8. Poin Penting Ujian ("examKeyPoints"): Buat 5 sampai 6 poin kunci yang paling sering diujikan.',
-      '9. Kartu Hafalan ("flashcards"): WAJIB buat antara 12 sampai 15 kartu hafalan aktif (minimal 10-15 kartu) dengan tanya-jawab ringkas serta hint.',
+      '8. Contoh Soal & Cara Hitungnya ("workedExamples"): Jika materi melibatkan angka, rumus, stoikiometri, gaya, grafik, atau akuntansi/keuangan, WAJIB buat 2 sampai 3 contoh soal lengkap ("Level Dasar" & "Level Ujian") dengan Diketahui/Ditanya, formulaLatex bersih ($...$ atau $$...$$), cara hitung langkah demi langkah bernomor beserta alasan tiap langkahnya, dan jawaban akhir.',
+      '9. Prediksi Ujian ("examPrediction"): Susun 4-5 Kisi-Kisi berprioritas ("Wajib Keluar", "Sering Jadi Jebakan", "Konsep Kunci"), 3 Pola Jebakan Umum dosen/guru, dan 5-6 Paket Soal Prediksi Ulangan (campuran Konsep & Hitungan) lengkap dengan langkah jawaban.',
+      '10. Poin Penting Ujian ("examKeyPoints"): Buat 5 sampai 6 poin kunci yang paling sering diujikan.',
+      '11. Kartu Hafalan ("flashcards"): WAJIB buat antara 12 sampai 15 kartu hafalan aktif (minimal 10-15 kartu) dengan tanya-jawab ringkas serta hint.',
     ].join('\n');
 
     const quizPromptLines = [
@@ -1528,19 +1651,28 @@ export async function handleStudyChat(
   try {
     const body = await readJsonBody<{
       message?: string;
+      question?: string;
       history?: Array<{ role?: string; text?: string }>;
-      lessonContext?: {
-        title?: string;
-        subjectContext?: string;
-        overviewSummary?: string;
-        sectionsSummary?: string;
-        notesSummary?: string;
-      };
+      lessonContext?:
+        | string
+        | {
+            title?: string;
+            subjectContext?: string;
+            overviewSummary?: string;
+            sectionsSummary?: string;
+            notesSummary?: string;
+          };
+      notesText?: string;
+      fileBase64?: string;
+      fileMimeType?: string;
+      fileName?: string;
       mood?: string;
     }>(req);
 
-    const userMessage = (body.message ?? '').trim();
-    if (!userMessage) {
+    const userMessage = (body.question ?? body.message ?? '').trim();
+    const cleanNotes = (body.notesText ?? '').trim();
+    const hasFile = Boolean(body.fileBase64 && body.fileMimeType);
+    if (!userMessage && !cleanNotes && !hasFile) {
       sendJson(res, 400, { error: 'Tulis pertanyaan atau soal yang ingin ditanyakan dulu ya.' });
       return;
     }
@@ -1558,36 +1690,63 @@ export async function handleStudyChat(
           .filter(Boolean)
       : [];
 
-    const contextBlock = ctx?.title
-      ? [
-          `KONTEKS MATERI YANG SEDANG DIPELAJARI:`,
-          `Judul: ${ctx.title}`,
-          ctx.subjectContext ? `Bidang: ${ctx.subjectContext}` : '',
-          ctx.overviewSummary ? `Gambaran Umum: ${ctx.overviewSummary}` : '',
-          ctx.notesSummary ? `Catatan Inti: ${ctx.notesSummary}` : '',
-          ctx.sectionsSummary ? `Ringkasan Bagian:\n${ctx.sectionsSummary}` : '',
-        ]
-          .filter(Boolean)
-          .join('\n')
-      : 'KONTEKS: Percakapan belajar umum / pemecahan soal mandiri.';
+    let contextBlock = 'KONTEKS: Percakapan belajar umum / pemecahan soal mandiri.';
+    if (typeof ctx === 'string' && ctx.trim()) {
+      contextBlock = `KONTEKS MATERI YANG SEDANG DIPELAJARI:\n${ctx.trim().slice(0, 4500)}`;
+    } else if (ctx && typeof ctx === 'object' && ctx.title) {
+      contextBlock = [
+        `KONTEKS MATERI YANG SEDANG DIPELAJARI:`,
+        `Judul: ${ctx.title}`,
+        ctx.subjectContext ? `Bidang: ${ctx.subjectContext}` : '',
+        ctx.overviewSummary ? `Gambaran Umum: ${ctx.overviewSummary}` : '',
+        ctx.notesSummary ? `Catatan Inti: ${ctx.notesSummary}` : '',
+        ctx.sectionsSummary ? `Ringkasan Bagian:\n${ctx.sectionsSummary}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+    }
 
-    const prompt = [
+    const attachmentContext = [
+      body.fileName ? `Lampiran pengguna: ${body.fileName}` : '',
+      cleanNotes ? `Isi teks lampiran:\n"""\n${cleanNotes.slice(0, 12000)}\n"""` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const promptText = [
       contextBlock,
+      attachmentContext,
       historyLines.length > 0
         ? `\nRIWAYAT OBROLAN SEBELUMNYA:\n${historyLines.join('\n')}`
         : '',
-      `\nPERTANYAAN PENGGUNA SEKARANG:\n"${userMessage}"`,
+      `\nPERTANYAAN PENGGUNA SEKARANG:\n"${
+        userMessage || `Tolong bantu jelaskan atau pecahkan isi lampiran ${body.fileName ?? 'terlampir'}.`
+      }"`,
       `\nTugasmu: Jawab dengan hangat, jernih, runtut, dan sabar dalam Bahasa Indonesia yang mudah dimengerti. Jika ini soal hitungan atau logika, tunjukkan langkah berpikirnya pelan-pelan dan gunakan '$...$' atau '$$...$$' untuk rumus agar rapi. Sertakan 2 sampai 3 saran pertanyaan lanjutan singkat.`,
     ]
       .filter(Boolean)
       .join('\n');
 
+    const parts: Array<
+      { text: string } | { inlineData: { mimeType: string; data: string } }
+    > = [];
+    if (body.fileBase64 && body.fileMimeType) {
+      parts.push({
+        inlineData: {
+          mimeType: body.fileMimeType,
+          data: body.fileBase64,
+        },
+      });
+    }
+    parts.push({ text: promptText });
+
     const data = await generateContentResilient<{
       reply?: string;
       suggestions?: string[];
     }>(ai, {
-      contents: prompt,
+      contents: hasFile ? { parts } : promptText,
       systemInstruction: buildSystemInstructionWithMood(body.mood),
+      requireMultimodalFile: hasFile,
       attemptTimeoutMs: 18_000,
       responseSchema: {
         type: Type.OBJECT,
@@ -1621,6 +1780,90 @@ export async function handleStudyChat(
     });
   } catch (err) {
     const { status, message } = logRouteError('/api/study/chat', err);
+    sendJson(res, status, { error: message });
+  }
+}
+
+export async function handleStudyWorkedExample(
+  req: ApiRequest,
+  res: ApiResponse
+): Promise<void> {
+  if (!handlePreflightAndMethod(req, res, 'POST')) return;
+  try {
+    const body = await readJsonBody<{
+      topic?: string;
+      lessonSummary?: string;
+      existingProblems?: string[];
+      preferredTier?: string;
+      mood?: string;
+    }>(req);
+
+    const topic = (body.topic ?? '').trim();
+    if (!topic) {
+      sendJson(res, 400, {
+        error: 'Topik materi belum tersedia untuk membuat contoh hitungan baru.',
+      });
+      return;
+    }
+
+    const ai = getGeminiClient();
+    const tierHint =
+      body.preferredTier === 'Level Dasar' ? 'Level Dasar' : 'Level Ujian';
+    const existingList = Array.isArray(body.existingProblems)
+      ? body.existingProblems
+          .slice(0, 6)
+          .map((p, idx) => `${idx + 1}. ${String(p).slice(0, 140)}`)
+          .join('\n')
+      : '';
+
+    const prompt = [
+      `Topik / Bab Materi: "${topic}"`,
+      body.lessonSummary
+        ? `Ringkasan Materi:\n${body.lessonSummary.slice(0, 3500)}`
+        : '',
+      existingList
+        ? `\nContoh soal yang sudah ada (WAJIB buat skenario & angka baru yang BERBEDA):\n${existingList}`
+        : '',
+      `\nBuatkan 1 contoh soal hitungan atau penerapan kuantitatif BARU bertingkat "${tierHint}" lengkap dengan:`,
+      '- Soal singkat & jelas',
+      '- Diketahui dan Ditanya',
+      '- Rumus & Konsep Inti dalam notasi LaTeX ($...$ atau $$...$$)',
+      '- Cara Hitung Langkah demi Langkah bernomor (expression + alasan why yang gampang dicerna)',
+      '- Jawaban akhir (finalAnswer) lengkap dengan satuannya.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const workedExampleItemSchema = (
+      lessonAndFlashcardsSchema.properties.workedExamples as {
+        items: Record<string, unknown>;
+      }
+    ).items;
+
+    const raw = await generateContentResilient<{ workedExample?: unknown }>(ai, {
+      contents: prompt,
+      systemInstruction: buildSystemInstructionWithMood(body.mood),
+      attemptTimeoutMs: 16_000,
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          workedExample: workedExampleItemSchema,
+        },
+        required: ['workedExample'],
+      },
+      parseError: 'Gagal membuat contoh soal hitungan baru.',
+      validate: (parsed) =>
+        Boolean(parsed && parsed.workedExample && typeof parsed.workedExample === 'object'),
+    });
+
+    const normalized = normalizeWorkedExamples([raw.workedExample]);
+    if (normalized.length === 0) {
+      throw new Error('MALFORMED_JSON_RESPONSE: Contoh hitungan baru belum lengkap.');
+    }
+
+    sendJson(res, 200, { workedExample: normalized[0] });
+  } catch (err) {
+    const { status, message } = logRouteError('/api/study/worked-example', err);
     sendJson(res, status, { error: message });
   }
 }

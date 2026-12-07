@@ -1,16 +1,16 @@
 import type { MindmapData } from '../types/study.ts';
 
-export const MINDMAP_CANVAS_WIDTH = 1080;
-export const MINDMAP_CANVAS_HEIGHT = 760;
-export const MINDMAP_CENTER_X = 540;
-export const MINDMAP_CENTER_Y = 380;
+export const MINDMAP_CANVAS_WIDTH = 1120;
+export const MINDMAP_MIN_HEIGHT = 480;
+export const MINDMAP_CENTER_X = MINDMAP_CANVAS_WIDTH / 2;
+export const MINDMAP_CENTER_Y = 66;
 
-const CENTER_HALF_W = 114;
-const CENTER_HALF_H = 46;
-const BRANCH_HALF_W = 98;
-const BRANCH_HALF_H = 32;
-const SUB_HALF_W = 78;
-const SUB_HALF_H = 22;
+export const ROOT_HALF_W = 136;
+export const ROOT_HALF_H = 38;
+export const BRANCH_HALF_W = 108;
+export const BRANCH_HALF_H = 34;
+export const SUB_HALF_W = 94;
+export const SUB_HALF_H = 24;
 
 export interface PositionedSubNode {
   id: string;
@@ -25,12 +25,14 @@ export interface PositionedSubNode {
 export interface PositionedBranch {
   id: string;
   index: number;
+  rowIndex: number;
   title: string;
   relationLabel: string;
   summary: string;
   x: number;
   y: number;
-  angleRad: number;
+  totalSubNodeCount: number;
+  isCollapsed: boolean;
   stemPath: string;
   subNodes: PositionedSubNode[];
 }
@@ -45,244 +47,251 @@ export interface MindmapLayoutResult {
   branches: PositionedBranch[];
 }
 
-interface BoxBody {
-  x: number;
-  y: number;
-  anchorX: number;
-  anchorY: number;
-  hw: number;
-  hh: number;
-  fixed?: boolean;
-}
-
-function clamp(val: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, val));
-}
-
-function buildOrganicCurvePath(
+/**
+ * Generates a crisp 90-degree rounded orthogonal elbow connector from top (x1, y1)
+ * down to a horizontal bus bar at busY, across to x2, and down into (x2, y2).
+ */
+export function buildTopDownElbowPath(
   x1: number,
   y1: number,
   x2: number,
   y2: number,
-  bendSign = 1
+  busY: number,
+  cornerRadius = 12
 ): string {
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const dist = Math.hypot(dx, dy) || 1;
-  const nx = -dy / dist;
-  const ny = dx / dist;
-  const curve = Math.min(24, dist * 0.12) * bendSign;
+  const sx = Math.round(x1);
+  const sy = Math.round(y1);
+  const tx = Math.round(x2);
+  const ty = Math.round(y2);
+  const by = Math.round(busY);
 
-  const cx1 = Math.round(x1 + dx * 0.36 + nx * curve);
-  const cy1 = Math.round(y1 + dy * 0.36 + ny * curve);
-  const cx2 = Math.round(x1 + dx * 0.72 - nx * (curve * 0.45));
-  const cy2 = Math.round(y1 + dy * 0.72 - ny * (curve * 0.45));
-
-  return `M ${Math.round(x1)} ${Math.round(y1)} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${Math.round(
-    x2
-  )} ${Math.round(y2)}`;
-}
-
-function relaxNonOverlappingBoxes(bodies: BoxBody[], iterations = 48): void {
-  const marginX = 14;
-  const marginY = 12;
-
-  for (let step = 0; step < iterations; step += 1) {
-    // Gentle spring toward ideal orbital anchor (for non-fixed nodes)
-    for (const b of bodies) {
-      if (b.fixed) continue;
-      b.x += (b.anchorX - b.x) * 0.08;
-      b.y += (b.anchorY - b.y) * 0.08;
-    }
-
-    // Separate any overlapping bounding boxes along minimum penetration axis
-    for (let i = 0; i < bodies.length; i += 1) {
-      for (let j = i + 1; j < bodies.length; j += 1) {
-        const a = bodies[i];
-        const b = bodies[j];
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const reqX = a.hw + b.hw + marginX;
-        const reqY = a.hh + b.hh + marginY;
-        const overlapX = reqX - Math.abs(dx);
-        const overlapY = reqY - Math.abs(dy);
-
-        if (overlapX > 0 && overlapY > 0) {
-          if (overlapX < overlapY) {
-            const sign = dx === 0 ? (i % 2 === 0 ? 1 : -1) : Math.sign(dx);
-            const push = overlapX + 1;
-            if (a.fixed && !b.fixed) {
-              b.x += sign * push;
-            } else if (!a.fixed && b.fixed) {
-              a.x -= sign * push;
-            } else if (!a.fixed && !b.fixed) {
-              a.x -= sign * push * 0.5;
-              b.x += sign * push * 0.5;
-            }
-          } else {
-            const sign = dy === 0 ? (i % 2 === 0 ? 1 : -1) : Math.sign(dy);
-            const push = overlapY + 1;
-            if (a.fixed && !b.fixed) {
-              b.y += sign * push;
-            } else if (!a.fixed && b.fixed) {
-              a.y -= sign * push;
-            } else if (!a.fixed && !b.fixed) {
-              a.y -= sign * push * 0.5;
-              b.y += sign * push * 0.5;
-            }
-          }
-        }
-      }
-    }
-
-    // Clamp every movable node safely inside the SVG viewport
-    for (const b of bodies) {
-      if (b.fixed) continue;
-      b.x = clamp(b.x, b.hw + 16, MINDMAP_CANVAS_WIDTH - b.hw - 16);
-      b.y = clamp(b.y, b.hh + 16, MINDMAP_CANVAS_HEIGHT - b.hh - 16);
-    }
+  if (Math.abs(tx - sx) <= 2) {
+    return `M ${sx} ${sy} V ${ty}`;
   }
+
+  const dx = tx - sx;
+  const dirX = Math.sign(dx);
+  const r = Math.max(
+    4,
+    Math.min(
+      cornerRadius,
+      Math.floor(Math.abs(dx) / 2),
+      Math.max(4, Math.floor(Math.abs(by - sy) * 0.6)),
+      Math.max(4, Math.floor(Math.abs(ty - by) * 0.6))
+    )
+  );
+
+  return [
+    `M ${sx} ${sy}`,
+    `V ${by - r}`,
+    `Q ${sx} ${by} ${sx + dirX * r} ${by}`,
+    `H ${tx - dirX * r}`,
+    `Q ${tx} ${by} ${tx} ${by + r}`,
+    `V ${ty}`,
+  ].join(' ');
 }
 
-export function computeMindmapLayout(data: MindmapData): MindmapLayoutResult {
-  const branches = data.branches ?? [];
-  const count = branches.length;
-  const startAngle = -Math.PI / 2;
+/**
+ * Generates a crisp 90-degree rounded orthogonal L-shaped elbow from a vertical
+ * spine at (spineX, startY) down and rightward into the left edge of a sub-concept card.
+ */
+export function buildSubTreeElbowPath(
+  spineX: number,
+  startY: number,
+  targetLeftX: number,
+  targetY: number,
+  cornerRadius = 10
+): string {
+  const sx = Math.round(spineX);
+  const sy = Math.round(startY);
+  const tx = Math.round(targetLeftX);
+  const ty = Math.round(targetY);
+  const r = Math.max(
+    4,
+    Math.min(cornerRadius, Math.floor(Math.abs(tx - sx) / 2), Math.floor(Math.abs(ty - sy) / 2))
+  );
 
-  const bodies: BoxBody[] = [
-    {
-      x: MINDMAP_CENTER_X,
-      y: MINDMAP_CENTER_Y,
-      anchorX: MINDMAP_CENTER_X,
-      anchorY: MINDMAP_CENTER_Y,
-      hw: CENTER_HALF_W,
-      hh: CENTER_HALF_H,
-      fixed: true,
-    },
+  return [
+    `M ${sx} ${sy}`,
+    `V ${ty - r}`,
+    `Q ${sx} ${ty} ${sx + r} ${ty}`,
+    `H ${tx}`,
+  ].join(' ');
+}
+
+/**
+ * Multi-tier Top-to-Bottom elbow for Tier 2 branches routed cleanly through a clear vertical gutter
+ * so lines never cross through Tier 1 branch/subnode cards.
+ */
+function buildTier2GutterElbowPath(
+  rootX: number,
+  rootBottomY: number,
+  busY1: number,
+  gutterX: number,
+  busY2: number,
+  targetX: number,
+  targetTopY: number,
+  r = 12
+): string {
+  const rx = Math.round(rootX);
+  const ry = Math.round(rootBottomY);
+  const b1 = Math.round(busY1);
+  const gx = Math.round(gutterX);
+  const b2 = Math.round(busY2);
+  const tx = Math.round(targetX);
+  const ty = Math.round(targetTopY);
+
+  const dirToGutter = Math.sign(gx - rx) || -1;
+  const dirFromGutter = Math.sign(tx - gx);
+
+  const parts: string[] = [
+    `M ${rx} ${ry}`,
+    `V ${b1 - r}`,
+    `Q ${rx} ${b1} ${rx + dirToGutter * r} ${b1}`,
+    `H ${gx - dirToGutter * r}`,
+    `Q ${gx} ${b1} ${gx} ${b1 + r}`,
+    `V ${b2 - r}`,
   ];
 
-  const branchDrafts = branches.map((branch, idx) => {
-    const angle = startAngle + (idx / Math.max(1, count)) * Math.PI * 2;
-    const ux = Math.cos(angle);
-    const uy = Math.sin(angle);
-    const radiusX = count <= 4 ? 265 : 275;
-    const radiusY = count <= 4 ? 175 : 185;
+  if (Math.abs(tx - gx) <= r * 2) {
+    parts.push(`L ${tx} ${b2}`);
+    parts.push(`V ${ty}`);
+  } else {
+    parts.push(`Q ${gx} ${b2} ${gx + dirFromGutter * r} ${b2}`);
+    parts.push(`H ${tx - dirFromGutter * r}`);
+    parts.push(`Q ${tx} ${b2} ${tx} ${b2 + r}`);
+    parts.push(`V ${ty}`);
+  }
 
-    const bx = clamp(
-      MINDMAP_CENTER_X + ux * radiusX,
-      BRANCH_HALF_W + 40,
-      MINDMAP_CANVAS_WIDTH - BRANCH_HALF_W - 40
-    );
-    const by = clamp(
-      MINDMAP_CENTER_Y + uy * radiusY,
-      BRANCH_HALF_H + 85,
-      MINDMAP_CANVAS_HEIGHT - BRANCH_HALF_H - 85
-    );
+  return parts.join(' ');
+}
 
-    const branchBody: BoxBody = {
-      x: bx,
-      y: by,
-      anchorX: bx,
-      anchorY: by,
-      hw: BRANCH_HALF_W,
-      hh: BRANCH_HALF_H,
-    };
-    bodies.push(branchBody);
+function getRowColumnXs(rowCount: number): number[] {
+  if (rowCount <= 1) return [MINDMAP_CENTER_X];
+  if (rowCount === 2) return [360, 760];
+  if (rowCount === 3) return [210, 560, 910];
+  return [154, 424, 696, 966];
+}
 
-    // Tangential unit vector for spreading sub-nodes cleanly along an arc outside the branch
-    const tx = -uy;
-    const ty = ux;
-    const subList = branch.subNodes ?? [];
-    const subCount = subList.length;
+export function computeMindmapLayout(
+  data: MindmapData,
+  options: { collapsedBranchIds?: string[] } = {}
+): MindmapLayoutResult {
+  const collapsedSet = new Set(options.collapsedBranchIds ?? []);
+  const branches = data.branches ?? [];
+  const count = branches.length;
 
-    const subBodies = subList.map((sub, subIdx) => {
-      const spreadIndex = subCount <= 1 ? 0 : subIdx - (subCount - 1) / 2;
-      // Push outward radially, and fan wider when aligned near top/bottom vertical axis
-      const outX = Math.abs(ux) < 0.35 ? 112 : 175;
-      const outY = Math.abs(uy) < 0.35 ? 92 : 108;
-      const tangentialSpacing = Math.abs(ux) < 0.35 ? 168 : 96;
+  // Enforce max 3–4 nodes per horizontal row
+  const maxPerRow = count === 4 ? 4 : 3;
+  const rows: Array<typeof branches> = [];
+  for (let i = 0; i < branches.length; i += maxPerRow) {
+    rows.push(branches.slice(i, i + maxPerRow));
+  }
 
-      const sx = clamp(
-        bx + ux * outX + tx * spreadIndex * tangentialSpacing,
-        SUB_HALF_W + 16,
-        MINDMAP_CANVAS_WIDTH - SUB_HALF_W - 16
-      );
-      const sy = clamp(
-        by + uy * outY + ty * spreadIndex * tangentialSpacing,
-        SUB_HALF_H + 16,
-        MINDMAP_CANVAS_HEIGHT - SUB_HALF_H - 16
-      );
+  const rootTopY = MINDMAP_CENTER_Y;
+  const rootBottomY = rootTopY + ROOT_HALF_H;
+  const busY1 = rootBottomY + 28;
+  const firstRowBranchY = busY1 + 30 + BRANCH_HALF_H;
 
-      const subBody: BoxBody = {
-        x: sx,
-        y: sy,
-        anchorX: sx,
-        anchorY: sy,
-        hw: SUB_HALF_W,
-        hh: SUB_HALF_H,
-      };
-      bodies.push(subBody);
-      return { sub, subBody };
-    });
+  let currentRowY = firstRowBranchY;
+  let maxBottomY = rootBottomY + 80;
+  let globalBranchIndex = 0;
 
-    return { branch, idx, angle, branchBody, subBodies };
-  });
+  const positionedBranches: PositionedBranch[] = [];
 
-  relaxNonOverlappingBoxes(bodies, 56);
+  for (let rowIdx = 0; rowIdx < rows.length; rowIdx += 1) {
+    const rowBranches = rows[rowIdx];
+    const colXs = getRowColumnXs(rowBranches.length);
+    const busYForRow = rowIdx === 0 ? busY1 : currentRowY - BRANCH_HALF_H - 28;
 
-  const positionedBranches: PositionedBranch[] = branchDrafts.map(
-    ({ branch, idx, angle, branchBody, subBodies }) => {
-      const bx = Math.round(branchBody.x);
-      const by = Math.round(branchBody.y);
+    let rowMaxBottom = currentRowY + BRANCH_HALF_H;
 
-      const positionedSubs: PositionedSubNode[] = subBodies.map(
-        ({ sub, subBody }, subIdx) => {
-          const sx = Math.round(subBody.x);
-          const sy = Math.round(subBody.y);
-          return {
-            id: sub.id,
-            label: sub.label,
-            detail: sub.detail,
-            x: sx,
-            y: sy,
-            branchId: branch.id,
-            stemPath: buildOrganicCurvePath(
+    rowBranches.forEach((branch, colIdx) => {
+      const bx = colXs[colIdx] ?? MINDMAP_CENTER_X;
+      const by = currentRowY;
+      const isCollapsed = collapsedSet.has(branch.id);
+      const allSubs = branch.subNodes ?? [];
+      const visibleSubs = isCollapsed ? [] : allSubs;
+
+      // Sub-nodes branch off a crisp left-inset tree spine inside this column
+      const spineX = bx - BRANCH_HALF_W + 18;
+      const subCenterX = bx + 12;
+      const subLeftEdgeX = subCenterX - SUB_HALF_W;
+      const subStartY = by + BRANCH_HALF_H;
+      const subStepGap = 62;
+
+      const positionedSubs: PositionedSubNode[] = visibleSubs.map((sub, subIdx) => {
+        const sy = subStartY + 34 + subIdx * subStepGap;
+        const prevAnchorY =
+          subIdx === 0 ? subStartY : subStartY + 34 + (subIdx - 1) * subStepGap;
+
+        return {
+          id: sub.id,
+          label: sub.label,
+          detail: sub.detail,
+          x: subCenterX,
+          y: sy,
+          branchId: branch.id,
+          stemPath: buildSubTreeElbowPath(spineX, prevAnchorY, subLeftEdgeX, sy, 10),
+        };
+      });
+
+      const branchBottom =
+        positionedSubs.length > 0
+          ? positionedSubs[positionedSubs.length - 1].y + SUB_HALF_H
+          : by + BRANCH_HALF_H;
+      rowMaxBottom = Math.max(rowMaxBottom, branchBottom);
+
+      const stemPath =
+        rowIdx === 0
+          ? buildTopDownElbowPath(
+              MINDMAP_CENTER_X,
+              rootBottomY,
               bx,
-              by,
-              sx,
-              sy,
-              subIdx % 2 === 0 ? 1 : -1
-            ),
-          };
-        }
-      );
+              by - BRANCH_HALF_H,
+              busY1,
+              12
+            )
+          : buildTier2GutterElbowPath(
+              MINDMAP_CENTER_X,
+              rootBottomY,
+              busY1,
+              385,
+              busYForRow,
+              bx,
+              by - BRANCH_HALF_H,
+              12
+            );
 
-      return {
+      positionedBranches.push({
         id: branch.id,
-        index: idx,
+        index: globalBranchIndex,
+        rowIndex: rowIdx,
         title: branch.title,
         relationLabel: branch.relationLabel,
         summary: branch.summary,
         x: bx,
         y: by,
-        angleRad: angle,
-        stemPath: buildOrganicCurvePath(
-          MINDMAP_CENTER_X,
-          MINDMAP_CENTER_Y,
-          bx,
-          by,
-          idx % 2 === 0 ? 1 : -1
-        ),
+        totalSubNodeCount: allSubs.length,
+        isCollapsed,
+        stemPath,
         subNodes: positionedSubs,
-      };
-    }
-  );
+      });
+
+      globalBranchIndex += 1;
+    });
+
+    maxBottomY = Math.max(maxBottomY, rowMaxBottom);
+    currentRowY = rowMaxBottom + 86 + BRANCH_HALF_H;
+  }
+
+  const canvasHeight = Math.max(MINDMAP_MIN_HEIGHT, Math.round(maxBottomY + 42));
 
   return {
     width: MINDMAP_CANVAS_WIDTH,
-    height: MINDMAP_CANVAS_HEIGHT,
+    height: canvasHeight,
     centerX: MINDMAP_CENTER_X,
-    centerY: MINDMAP_CENTER_Y,
+    centerY: rootTopY,
     centerLabel: data.centerLabel,
     centerSummary: data.centerSummary,
     branches: positionedBranches,
